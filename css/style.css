@@ -107,3 +107,10 @@ h3.sezione { margin: 18px 0 10px; font-size: 1rem; color: var(--c1-scuro); }
 .unita-sel { padding: 10px 4px; border: 1px solid var(--bordo); border-radius: 8px; font-size: 14px; background: #fff; }
 .riga-ordine .qty-input { width: 64px; }
 .piccolo-pz.conv { display: block; min-height: 1em; }
+
+/* ---- Schede principali: 4 tasti uguali, icona sopra e testo centrato ---- */
+.tab-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; }
+.tab-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 8px 2px; min-height: 60px; border: 1px solid var(--bordo); border-radius: 10px; background: #f4f7f5; font-size: .72rem; font-weight: 700; line-height: 1.15; text-align: center; color: var(--testo2); }
+.tab-btn .ico { font-size: 1.3rem; line-height: 1; }
+.tab-btn.attivo { background: var(--c1); border-color: var(--c1); color: #fff; }
+@media (min-width: 600px) { .tab-btn { font-size: .85rem; flex-direction: row; gap: 8px; min-height: 48px; } }
