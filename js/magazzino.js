@@ -1,0 +1,164 @@
+// DATI: prodotti (articoli), ordini clienti, vendite, ordini a Monoart
+function oggiISO() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function giorniA(iso) {
+  if (!iso) return null;
+  return Math.round((new Date(iso + "T00:00:00") - new Date(oggiISO() + "T00:00:00")) / 86400000);
+}
+function formattaData(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  return d + "/" + m + "/" + y;
+}
+
+// Pezzi per scatola (minimo 1)
+function perScatola(a) { return Math.max(1, Math.floor(Number(a.perScatola)) || 1); }
+
+// Pezzi prenotati dai clienti (ordini non ancora ritirati)
+function calcolaPrenotati(ordini) {
+  const p = {};
+  ordini.filter((o) => o.stato === "prenotato").forEach((o) => {
+    Object.entries(o.righe || {}).forEach(([id, q]) => { p[id] = (p[id] || 0) + (Number(q) || 0); });
+  });
+  return p;
+}
+
+// Pezzi ordinati a Monoart e non ancora arrivati
+function calcolaInArrivo(ordForn) {
+  const m = {};
+  ordForn.filter((o) => o.stato === "inviato").forEach((o) => {
+    Object.entries(o.righe || {}).forEach(([id, r]) => { m[id] = (m[id] || 0) + (Number(r.s) || 0) * (Number(r.p) || 1); });
+  });
+  return m;
+}
+
+function statoArticolo(a, prenotati, inArrivo) {
+  const q = Number(a.quantita) || 0;
+  const disp = q - (prenotati || 0);
+  const min = a.scortaMinima == null || a.scortaMinima === "" ? null : Number(a.scortaMinima);
+  return {
+    disponibili: disp,
+    esaurito: disp <= 0,
+    sotto: min !== null && disp <= min,
+    // da riordinare: anche contando quanto è già in arrivo resta sotto la scorta minima
+    daRiordinare: min !== null && disp + (inArrivo || 0) <= min
+  };
+}
+
+// Scatole consigliate: abbastanza per superare la scorta minima (o per arrivare a "riordina fino a")
+function scatoleSuggerite(a, prenotati, inArrivo) {
+  const min = Number(a.scortaMinima) || 0;
+  const disp = (Number(a.quantita) || 0) - (prenotati || 0) + (inArrivo || 0);
+  let target = a.scortaObiettivo == null || a.scortaObiettivo === "" ? min + 1 : Number(a.scortaObiettivo);
+  if (target < min + 1) target = min + 1;
+  return Math.max(1, Math.ceil((target - disp) / perScatola(a)));
+}
+
+function ascolta(coll, orderField, cb) {
+  return db.collection(coll).orderBy(orderField).onSnapshot(
+    (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })), null),
+    (err) => cb([], err)
+  );
+}
+
+// ---- Prodotti ----
+async function salvaArticolo(id, dati) {
+  const ts = firebase.firestore.FieldValue.serverTimestamp();
+  const base = { ...dati, aggiornatoIl: ts, aggiornatoDa: currentUser.uid };
+  if (id) await db.collection("articoli").doc(id).update(base);
+  else { base.creatoIl = ts; await db.collection("articoli").add(base); }
+}
+async function eliminaArticolo(id) { await db.collection("articoli").doc(id).delete(); }
+
+async function importaArticoli(lista) {
+  const ts = firebase.firestore.FieldValue.serverTimestamp();
+  for (let i = 0; i < lista.length; i += 400) {
+    const batch = db.batch();
+    lista.slice(i, i + 400).forEach((a) => {
+      batch.set(db.collection("articoli").doc(), { ...a, creatoIl: ts, aggiornatoIl: ts, aggiornatoDa: currentUser.uid });
+    });
+    await batch.commit();
+  }
+}
+
+// ---- Ordini clienti ----
+async function salvaOrdine(id, dati) {
+  const ts = firebase.firestore.FieldValue.serverTimestamp();
+  const base = { ...dati, aggiornatoIl: ts, aggiornatoDa: currentUser.uid };
+  if (id) await db.collection("ordini").doc(id).update(base);
+  else { base.creatoIl = ts; base.stato = "prenotato"; await db.collection("ordini").add(base); }
+}
+async function eliminaOrdine(id) { await db.collection("ordini").doc(id).delete(); }
+
+// Ritiro: scala la giacenza. Annulla ritiro: la rimette. I prodotti eliminati vengono saltati.
+async function cambiaStatoOrdine(ordine, nuovoStato, esistenti) {
+  const inc = firebase.firestore.FieldValue.increment;
+  const segno = nuovoStato === "ritirato" ? -1 : 1;
+  const batch = db.batch();
+  batch.update(db.collection("ordini").doc(ordine.id), {
+    stato: nuovoStato,
+    ritiratoIl: nuovoStato === "ritirato" ? firebase.firestore.FieldValue.serverTimestamp() : null,
+    aggiornatoDa: currentUser.uid
+  });
+  Object.entries(ordine.righe || {}).forEach(([artId, q]) => {
+    if (Number(q) > 0 && esistenti.has(artId)) batch.update(db.collection("articoli").doc(artId), { quantita: inc(segno * Number(q)) });
+  });
+  await batch.commit();
+}
+
+// ---- Vendite al dettaglio ----
+async function registraVendita(data, righe, note) {
+  const FV = firebase.firestore.FieldValue;
+  const batch = db.batch();
+  batch.set(db.collection("vendite").doc(), { data, righe, note: note || "", creatoIl: FV.serverTimestamp(), creatoDa: currentUser.uid });
+  Object.entries(righe).forEach(([artId, q]) => {
+    batch.update(db.collection("articoli").doc(artId), { quantita: FV.increment(-Number(q)) });
+  });
+  await batch.commit();
+}
+async function annullaVendita(v, esistenti) {
+  const FV = firebase.firestore.FieldValue;
+  const batch = db.batch();
+  batch.delete(db.collection("vendite").doc(v.id));
+  Object.entries(v.righe || {}).forEach(([artId, q]) => {
+    if (esistenti.has(artId)) batch.update(db.collection("articoli").doc(artId), { quantita: FV.increment(Number(q)) });
+  });
+  await batch.commit();
+}
+
+// ---- Ordini a Monoart ----
+// righe: { artId: { s: scatole, p: pezzi per scatola, n: nome, c: codice } }
+async function creaOrdineForn(data, righe, note) {
+  const FV = firebase.firestore.FieldValue;
+  const ref = await db.collection("ordiniforn").add({
+    data, righe, note: note || "", stato: "inviato", creatoIl: FV.serverTimestamp(), creatoDa: currentUser.uid
+  });
+  return ref.id;
+}
+
+// ricevute: { artId: scatole ricevute }. Carica in magazzino scatole x pezzi per scatola.
+async function confermaArrivo(of, ricevute, esistenti) {
+  const FV = firebase.firestore.FieldValue;
+  const batch = db.batch();
+  batch.update(db.collection("ordiniforn").doc(of.id), { stato: "arrivato", ricevute, arrivatoIl: FV.serverTimestamp() });
+  Object.entries(ricevute).forEach(([artId, s]) => {
+    const r = of.righe[artId];
+    const pezzi = (Number(s) || 0) * (r ? Number(r.p) || 1 : 1);
+    if (pezzi > 0 && esistenti.has(artId)) batch.update(db.collection("articoli").doc(artId), { quantita: FV.increment(pezzi) });
+  });
+  await batch.commit();
+}
+async function annullaArrivo(of, esistenti) {
+  const FV = firebase.firestore.FieldValue;
+  const batch = db.batch();
+  batch.update(db.collection("ordiniforn").doc(of.id), { stato: "inviato", ricevute: null, arrivatoIl: null });
+  Object.entries(of.ricevute || {}).forEach(([artId, s]) => {
+    const r = of.righe[artId];
+    const pezzi = (Number(s) || 0) * (r ? Number(r.p) || 1 : 1);
+    if (pezzi > 0 && esistenti.has(artId)) batch.update(db.collection("articoli").doc(artId), { quantita: FV.increment(-pezzi) });
+  });
+  await batch.commit();
+}
+async function eliminaOrdineForn(id) { await db.collection("ordiniforn").doc(id).delete(); }
