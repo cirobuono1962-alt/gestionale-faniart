@@ -26,10 +26,23 @@ function calcolaPrenotati(ordini) {
 }
 
 // Pezzi ordinati a Monoart e non ancora arrivati
+// scatole ancora attese di un prodotto di un ordine (ordinate meno già ricevute)
+function scatoleMancanti(o, id) {
+  const r = o.righe && o.righe[id];
+  if (!r) return 0;
+  return Math.max(0, (Number(r.s) || 0) - (Number(o.ricevute && o.ricevute[id]) || 0));
+}
+function totaleMancanti(o) {
+  return Object.keys(o.righe || {}).reduce((t, id) => t + scatoleMancanti(o, id), 0);
+}
+function totaleRicevute(o) {
+  return Object.values(o.ricevute || {}).reduce((t, s) => t + (Number(s) || 0), 0);
+}
+
 function calcolaInArrivo(ordForn) {
   const m = {};
   ordForn.filter((o) => o.stato === "inviato").forEach((o) => {
-    Object.entries(o.righe || {}).forEach(([id, r]) => { m[id] = (m[id] || 0) + (Number(r.s) || 0) * (Number(r.p) || 1); });
+    Object.entries(o.righe || {}).forEach(([id, r]) => { m[id] = (m[id] || 0) + scatoleMancanti(o, id) * (Number(r.p) || 1); });
   });
   return m;
 }
@@ -144,22 +157,32 @@ async function creaOrdineForn(data, righe, note, giaInOrdine) {
   return ref.id;
 }
 
-// ricevute: { artId: scatole ricevute }. Carica in magazzino scatole x pezzi per scatola.
-async function confermaArrivo(of, ricevute, esistenti) {
+// ricevuteOra: { artId: scatole arrivate adesso }. Carica in magazzino scatole x pezzi per scatola.
+// Se manca ancora merce l'ordine resta aperto con le scatole mancanti; si chiude da solo quando è arrivato tutto.
+async function confermaArrivo(of, ricevuteOra, esistenti) {
   const FV = firebase.firestore.FieldValue;
+  const nuove = Object.assign({}, of.ricevute || {});
+  Object.entries(ricevuteOra).forEach(([id, s]) => { nuove[id] = (Number(nuove[id]) || 0) + (Number(s) || 0); });
+  const completo = Object.keys(of.righe || {}).every((id) => (Number(nuove[id]) || 0) >= (Number(of.righe[id].s) || 0));
   const batch = db.batch();
-  batch.update(db.collection("ordiniforn").doc(of.id), { stato: "arrivato", ricevute, arrivatoIl: FV.serverTimestamp() });
-  Object.entries(ricevute).forEach(([artId, s]) => {
+  batch.update(db.collection("ordiniforn").doc(of.id), { ricevute: nuove, stato: completo ? "arrivato" : "inviato", arrivatoIl: completo ? FV.serverTimestamp() : null });
+  Object.entries(ricevuteOra).forEach(([artId, s]) => {
     const r = of.righe[artId];
     const pezzi = (Number(s) || 0) * (r ? Number(r.p) || 1 : 1);
     if (pezzi > 0 && esistenti.has(artId)) batch.update(db.collection("articoli").doc(artId), { quantita: FV.increment(pezzi) });
   });
   await batch.commit();
+  return completo;
+}
+// Chiude un ordine con arrivo parziale: la merce mancante non arriverà più
+async function chiudiOrdineForn(of) {
+  const FV = firebase.firestore.FieldValue;
+  await db.collection("ordiniforn").doc(of.id).update({ stato: "arrivato", chiusoParziale: true, arrivatoIl: FV.serverTimestamp() });
 }
 async function annullaArrivo(of, esistenti) {
   const FV = firebase.firestore.FieldValue;
   const batch = db.batch();
-  batch.update(db.collection("ordiniforn").doc(of.id), { stato: "inviato", ricevute: null, arrivatoIl: null });
+  batch.update(db.collection("ordiniforn").doc(of.id), { stato: "inviato", ricevute: null, arrivatoIl: null, chiusoParziale: null });
   Object.entries(of.ricevute || {}).forEach(([artId, s]) => {
     const r = of.righe[artId];
     const pezzi = (Number(s) || 0) * (r ? Number(r.p) || 1 : 1);
@@ -169,11 +192,16 @@ async function annullaArrivo(of, esistenti) {
 }
 // Modifica di un ordine non ancora arrivato. altreScatole: scatole degli altri ordini in attesa.
 async function modificaOrdineForn(id, righe, note, altreScatole) {
-  const tot = Object.values(righe).reduce((t, r) => t + (Number(r.s) || 0), 0) + (Number(altreScatole) || 0);
-  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Una pedana è di " + MAX_SCATOLE_ORDINE + " scatole: con questa modifica arrivi a " + tot + ".");
   const ref = db.collection("ordiniforn").doc(id);
   const d = await ref.get();
   if (!d.exists || d.data().stato !== "inviato") throw new Error("L'ordine non è più modificabile (già arrivato o eliminato).");
+  const ric = d.data().ricevute || {};
+  let tot = Number(altreScatole) || 0;
+  Object.entries(ric).forEach(([aid, s]) => {
+    if ((Number(s) || 0) > 0 && (!righe[aid] || Number(righe[aid].s) < Number(s))) throw new Error("Hai già ricevuto " + s + " scatole di «" + ((d.data().righe[aid] || {}).n || "un prodotto") + "»: non puoi ordinarne meno.");
+  });
+  Object.entries(righe).forEach(([aid, r]) => { tot += Math.max(0, (Number(r.s) || 0) - (Number(ric[aid]) || 0)); });
+  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Una pedana è di " + MAX_SCATOLE_ORDINE + " scatole: con questa modifica arrivi a " + tot + ".");
   await ref.update({ righe, note: note || "" });
 }
 async function eliminaOrdineForn(id) { await db.collection("ordiniforn").doc(id).delete(); }

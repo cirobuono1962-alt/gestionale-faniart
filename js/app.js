@@ -491,8 +491,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   // scatole già ordinate a Monoart e non ancora arrivate
   function scatoleInOrdine() {
-    return ordForn.filter((o) => o.stato === "inviato")
-      .reduce((s, o) => s + Object.values(o.righe || {}).reduce((x, r) => x + (Number(r.s) || 0), 0), 0);
+    return ordForn.filter((o) => o.stato === "inviato").reduce((s, o) => s + totaleMancanti(o), 0);
   }
   function aggiornaLimite() {
     const t = totaleScatoleBozza(), el = $("forn-limite");
@@ -517,7 +516,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const righe = Object.values(o.righe || {});
       const sc = righe.reduce((s, r) => s + (Number(r.s) || 0), 0);
       const pz = righe.reduce((s, r) => s + (Number(r.s) || 0) * (Number(r.p) || 1), 0);
-      const b = o.stato === "inviato" ? '<span class="badge warn">In arrivo</span>' : '<span class="badge ok">Arrivato</span>';
+      const parz = o.stato === "inviato" && totaleRicevute(o) > 0;
+      const b = o.stato === "inviato"
+        ? (parz ? `<span class="badge warn">Arrivo parziale · mancano ${totaleMancanti(o)} scatole</span>` : '<span class="badge warn">In arrivo</span>')
+        : (o.chiusoParziale ? '<span class="badge ok">Arrivato (parziale, chiuso)</span>' : '<span class="badge ok">Arrivato</span>');
       return `<div class="card ${o.stato === "inviato" ? "sotto" : ""}" data-id="${esc(o.id)}"><div class="info">
         <div class="titolo">Ordine del ${formattaData(o.data)}</div>
         <div class="dettagli">${righe.length} prodotti · ${sc} scatole · ${pz} pezzi</div>
@@ -533,13 +535,23 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!of) return;
     const w = puoScrivere();
     const arrivato = of.stato === "arrivato";
+    const haRic = totaleRicevute(of) > 0;
     $("forn-titolo").textContent = "Ordine a Monoart del " + formattaData(of.data);
-    $("forn-righe").innerHTML = (arrivato ? '<p class="testo-secondario" style="margin-bottom:8px">Ricevuto e caricato in magazzino.</p>' : '<p class="testo-secondario" style="margin-bottom:8px">Scrivi le scatole <b>ricevute</b> (di base uguali all\'ordinato) e conferma l\'arrivo.</p>') +
+    $("forn-totale").textContent = ""; $("forn-totale").style.color = ""; $("forn-totale").style.fontWeight = "";
+    $("forn-righe").innerHTML = (arrivato
+      ? '<p class="testo-secondario" style="margin-bottom:8px">' + (of.chiusoParziale ? "Chiuso con arrivo parziale: la merce mancante non è più attesa." : "Ricevuto e caricato in magazzino.") + "</p>"
+      : '<p class="testo-secondario" style="margin-bottom:8px">Scrivi le scatole arrivate <b>adesso</b> (di base quelle ancora attese). Se ne arrivano meno, l\'ordine resta aperto con il resto.</p>') +
       Object.entries(of.righe || {}).map(([artId, r]) => {
-        const ric = arrivato ? Number(of.ricevute?.[artId]) || 0 : Number(r.s) || 0;
-        return `<div class="riga-ordine" data-id="${esc(artId)}" data-pz="${Number(r.p) || 1}">
-          <div class="nome">${esc(r.n || nomeArt(artId))}<small>ordinate ${r.s} scatole × ${r.p} pz = ${(Number(r.s) || 0) * (Number(r.p) || 1)} pz</small></div>
-          <div style="text-align:right"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${ric}" ${arrivato || !w ? "disabled" : ""} /><span class="piccolo-pz">scatole ricevute</span></div></div>`;
+        const p = Number(r.p) || 1, ord = Number(r.s) || 0, ric = Number(of.ricevute?.[artId]) || 0, man = scatoleMancanti(of, artId);
+        const sotto = arrivato
+          ? `ordinate ${ord} · ricevute ${ric} scatole × ${p} pz`
+          : `ordinate ${ord} · già ricevute ${ric} · mancano ${man} (× ${p} pz)`;
+        const inp = arrivato
+          ? `<input type="number" class="qty-input" value="${ric}" disabled /><span class="piccolo-pz">scatole ricevute</span>`
+          : `<input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${man}" ${!w ? "disabled" : ""} /><span class="piccolo-pz">scatole arrivate ora</span>`;
+        return `<div class="riga-ordine" data-id="${esc(artId)}" data-pz="${p}">
+          <div class="nome">${esc(r.n || nomeArt(artId))}<small>${sotto}</small></div>
+          <div style="text-align:right">${inp}</div></div>`;
       }).join("") + (of.note ? `<p class="testo-secondario">Note: ${esc(of.note)}</p>` : "");
     const ex = $("forn-azioni");
     ex.innerHTML = "";
@@ -548,42 +560,54 @@ document.addEventListener("DOMContentLoaded", () => {
       b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
       b.addEventListener("click", fn); ex.appendChild(b);
     };
-    if (w && !arrivato) add("✏️ Modifica ordine", "btn-secondario", () => apriModificaForn(of));
     if (w && !arrivato) add("✅ Conferma arrivo (carica in magazzino)", "btn-primario", async () => {
       const ricevute = {};
-      let pezzi = 0;
+      let pezzi = 0, scat = 0;
       document.querySelectorAll("#forn-righe .riga-ordine").forEach((r) => {
         const s = intPos(r.querySelector("input").value);
-        ricevute[r.dataset.id] = s; pezzi += s * Number(r.dataset.pz);
+        ricevute[r.dataset.id] = s; scat += s; pezzi += s * Number(r.dataset.pz);
       });
-      if (!confirm("Carico in magazzino " + pezzi + " pezzi. Confermi?")) return;
-      try { await confermaArrivo(of, ricevute, esistenti()); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
+      if (!scat) { alert("Scrivi almeno una scatola arrivata."); return; }
+      if (!confirm("Carico in magazzino " + scat + " scatole (" + pezzi + " pezzi). Confermi?")) return;
+      try {
+        const completo = await confermaArrivo(of, ricevute, esistenti());
+        if (!completo) alert("Arrivo parziale caricato. L'ordine resta aperto con le scatole mancanti.");
+        chiudiForn();
+      } catch (e) { alert("Errore: " + e.message); }
     });
-    if (w && arrivato) add("↩️ Annulla arrivo (toglie dal magazzino)", "btn-secondario", async () => {
-      if (!confirm("Annullare l'arrivo? I pezzi caricati vengono tolti dal magazzino.")) return;
+    if (w && !arrivato && haRic && totaleMancanti(of) > 0) add("🔒 Chiudi ordine: il resto non arriva", "btn-secondario", async () => {
+      if (!confirm("Chiudo l'ordine? Le " + totaleMancanti(of) + " scatole mancanti non saranno più attese.")) return;
+      try { await chiudiOrdineForn(of); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
+    });
+    if (w && !arrivato) add("✏️ Modifica ordine", "btn-secondario", () => apriModificaForn(of));
+    if (w && (arrivato || haRic)) add("↩️ Annulla arrivi (toglie dal magazzino)", "btn-secondario", async () => {
+      if (!confirm("Annullare gli arrivi? I pezzi caricati vengono tolti dal magazzino e l'ordine torna completamente in arrivo.")) return;
       try { await annullaArrivo(of, esistenti()); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
     });
     add("📄 Scarica PDF dell'ordine", "btn-secondario", async () => {
       try { await pdfOrdineForn(of); } catch (e) { alert("Impossibile creare il PDF: " + e.message); }
     });
     if (isAdmin()) add("Elimina ordine", "btn-pericolo", async () => {
-      const avv = arrivato ? "\nAttenzione: è già arrivato, il magazzino NON viene ripristinato." : "";
+      const avv = arrivato || haRic ? "\nAttenzione: ha già merce ricevuta, il magazzino NON viene ripristinato." : "";
       if (!confirm("Eliminare questo ordine a Monoart?" + avv)) return;
       try { await eliminaOrdineForn(of.id); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
     });
     $("modale-forn").classList.remove("nascosto");
   }
+
   // ---- Modifica di un ordine a Monoart non ancora arrivato ----
+  let ricevuteMod = {};
+  const ricevuteDi = (id) => Number(ricevuteMod[id]) || 0;
   function rigaModForn(artId, r) {
     const p = Number(r.p) || 1, s = Number(r.s) || 0;
     return `<div class="riga-ordine" data-id="${esc(artId)}" data-p="${p}" data-n="${esc(r.n || "")}" data-c="${esc(r.c || "")}">
       <div class="nome">${esc(r.n || nomeArt(artId))}<small>${p} pz/scatola</small></div>
-      <div style="text-align:right"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${s}" />
-      <span class="piccolo-pz">scatole = <b class="pz-tot">${s * p}</b> pz</span></div></div>`;
+      <div style="text-align:right"><input type="number" class="qty-input" min="${ricevuteDi(artId)}" step="1" inputmode="numeric" value="${s}" />
+      <span class="piccolo-pz">scatole = <b class="pz-tot">${s * p}</b> pz${ricevuteDi(artId) ? " · già ricevute " + ricevuteDi(artId) : ""}</span></div></div>`;
   }
   function apriModificaForn(of) {
-    const altre = ordForn.filter((o) => o.stato === "inviato" && o.id !== of.id)
-      .reduce((s, o) => s + Object.values(o.righe || {}).reduce((x, r) => x + (Number(r.s) || 0), 0), 0);
+    const altre = ordForn.filter((o) => o.stato === "inviato" && o.id !== of.id).reduce((s, o) => s + totaleMancanti(o), 0);
+    ricevuteMod = of.ricevute || {};
     $("forn-titolo").textContent = "Modifica ordine del " + formattaData(of.data);
     const righeEl = $("forn-righe");
     righeEl.innerHTML = '<p class="testo-secondario" style="margin-bottom:8px">Cambia le scatole ordinate (0 = toglie il prodotto dall\'ordine).</p>' +
@@ -601,12 +625,12 @@ document.addEventListener("DOMContentLoaded", () => {
       let t = 0;
       righeEl.querySelectorAll(".riga-ordine").forEach((r) => {
         const s = intPos(r.querySelector("input").value);
-        t += s;
+        t += Math.max(0, s - ricevuteDi(r.dataset.id));
         r.querySelector(".pz-tot").textContent = s * Number(r.dataset.p);
       });
       const tot = t + altre, over = tot > MAX_SCATOLE_ORDINE;
       const el = $("forn-totale");
-      el.textContent = "Pedana: " + altre + " altri ordini + " + t + " di questo = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
+      el.textContent = "Pedana: " + altre + " altri ordini + " + t + " ancora da ricevere di questo = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
       el.style.color = over ? "#c0392b" : "";
       el.style.fontWeight = over ? "700" : "";
     };
@@ -753,7 +777,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (totScat > MAX_SCATOLE_ORDINE) { doc.setTextColor(192, 57, 43); doc.text("ATTENZIONE: superata la pedana di " + (totScat - MAX_SCATOLE_ORDINE) + " scatole", 110, 30); doc.setTextColor(0); }
       const tot = {};
       aperti.forEach((o) => Object.entries(o.righe || {}).forEach(([id, r]) => {
-        const s = Number(r.s) || 0, p = Number(r.p) || 1;
+        const s = scatoleMancanti(o, id), p = Number(r.p) || 1;
+        if (!s) return;
         const t = tot[id] || (tot[id] = { n: r.n || "", c: r.c || "", s: 0, p, pz: 0 });
         t.s += s; t.pz += s * p;
       }));
@@ -779,10 +804,10 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.setFontSize(13);
       doc.text("Dettaglio ordini", 14, y);
       const det = aperti.map((o) => {
-        const righe = Object.values(o.righe || {}).sort((x, z) => (x.n || "").localeCompare(z.n || ""));
-        const sc = righe.reduce((s, r) => s + (Number(r.s) || 0), 0);
-        const pz = righe.reduce((s, r) => s + (Number(r.s) || 0) * (Number(r.p) || 1), 0);
-        const elenco = righe.map((r) => (r.n || "") + " x" + (Number(r.s) || 0)).join(", ");
+        const righe = Object.entries(o.righe || {}).map(([id, r]) => ({ n: r.n, p: Number(r.p) || 1, s: scatoleMancanti(o, id) })).filter((r) => r.s > 0).sort((x, z) => (x.n || "").localeCompare(z.n || ""));
+        const sc = righe.reduce((s, r) => s + r.s, 0);
+        const pz = righe.reduce((s, r) => s + r.s * r.p, 0);
+        const elenco = righe.map((r) => (r.n || "") + " x" + r.s).join(", ");
         return [formattaData(o.data), elenco, sc, pz];
       });
       doc.autoTable({
