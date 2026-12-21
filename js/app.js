@@ -73,7 +73,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (s.esaurito) b += '<span class="badge">Esaurito</span>';
       else if (s.sotto) b += '<span class="badge warn">Sotto scorta</span>';
       if (ia[a.id]) b += `<span class="badge ok">In arrivo ${ia[a.id]} pz</span>`;
-      const min = a.scortaMinima == null || a.scortaMinima === "" ? "" : " · min " + a.scortaMinima;
+      const min = a.scortaMinima == null || a.scortaMinima === "" ? "" : " · min " + inScatole(a, a.scortaMinima);
       return `<div class="card ${cls}" data-id="${esc(a.id)}">${thumb(a)}
         <div class="info"><div class="titolo">${esc(a.nome)}</div>
         <div class="dettagli">${a.codice ? esc(a.codice) + " · " : ""}${perScatola(a)} pz/scatola${min}</div>
@@ -307,6 +307,22 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("btn-rimuovi-foto").addEventListener("click", () => { fotoCorrente = null; mostraFoto(); });
 
+  // scorte memorizzate in pezzi, mostrate in scatole (+ totale pezzi)
+  function inScatole(a, pezzi) {
+    const pz = perScatola(a), sc = Math.round(Number(pezzi) / pz);
+    return sc + (sc === 1 ? " scatola" : " scatole") + " (" + (sc * pz) + " pz)";
+  }
+  function aggiornaTotaliArt() {
+    const pz = Math.max(1, intPos($("art-perscatola").value));
+    [["art-scorta", "art-scorta-pz"], ["art-obiettivo", "art-obiettivo-pz"]].forEach(([i, o]) => {
+      const v = $(i).value;
+      $(o).textContent = v === "" ? "" : "= " + (intPos(v) * pz) + " pezzi";
+    });
+    const q = intPos($("art-quantita").value);
+    $("art-quantita-sc").textContent = q ? "= " + Math.floor(q / pz) + " scatole e " + (q % pz) + " pz" : "";
+  }
+  ["art-perscatola", "art-scorta", "art-obiettivo", "art-quantita"].forEach((i) => $(i).addEventListener("input", aggiornaTotaliArt));
+
   function apriArticolo(id) {
     editArt = id ? articoli.find((x) => x.id === id) : null;
     const a = editArt, w = puoScrivere();
@@ -315,8 +331,10 @@ document.addEventListener("DOMContentLoaded", () => {
     $("art-codice").value = a?.codice || "";
     $("art-perscatola").value = a ? perScatola(a) : 1;
     $("art-quantita").value = a ? a.quantita : 0;
-    $("art-scorta").value = a?.scortaMinima ?? "";
-    $("art-obiettivo").value = a?.scortaObiettivo ?? "";
+    const pzA = a ? perScatola(a) : 1;
+    $("art-scorta").value = a && a.scortaMinima != null && a.scortaMinima !== "" ? Math.round(a.scortaMinima / pzA) : "";
+    $("art-obiettivo").value = a && a.scortaObiettivo != null && a.scortaObiettivo !== "" ? Math.round(a.scortaObiettivo / pzA) : "";
+    aggiornaTotaliArt();
     $("art-note").value = a?.note || "";
     fotoCorrente = a?.foto || null;
     document.querySelectorAll("#form-articolo input, #form-articolo textarea").forEach((x) => (x.disabled = !w));
@@ -344,6 +362,7 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     if (!puoScrivere()) return;
     const sc = $("art-scorta").value, ob = $("art-obiettivo").value;
+    const pzS = Math.max(1, intPos($("art-perscatola").value));
     const b = $("btn-salva-articolo");
     b.disabled = true;
     try {
@@ -352,8 +371,8 @@ document.addEventListener("DOMContentLoaded", () => {
         codice: $("art-codice").value.trim(),
         perScatola: Math.max(1, intPos($("art-perscatola").value)),
         quantita: intPos($("art-quantita").value),
-        scortaMinima: sc === "" ? null : intPos(sc),
-        scortaObiettivo: ob === "" ? null : intPos(ob),
+        scortaMinima: sc === "" ? null : intPos(sc) * pzS,
+        scortaObiettivo: ob === "" ? null : intPos(ob) * pzS,
         foto: fotoCorrente || null,
         note: $("art-note").value.trim()
       });
@@ -377,7 +396,7 @@ document.addEventListener("DOMContentLoaded", () => {
       out.push({
         nome, codice: (c[4] || "").trim(),
         perScatola: pz > 0 ? pz : 1,
-        scortaMinima: isNaN(min) || min < 0 ? null : min,
+        scortaMinima: isNaN(min) || min < 0 ? null : min * (pz > 0 ? pz : 1),
         scortaObiettivo: null,
         quantita: isNaN(giac) || giac < 0 ? 0 : giac,
         foto: null, note: ""
@@ -423,19 +442,34 @@ document.addEventListener("DOMContentLoaded", () => {
       const sugg = s.daRiordinare ? scatoleSuggerite(a, p[a.id] || 0, ia[a.id] || 0) : "";
       const val = bozza[a.id] !== undefined ? bozza[a.id] : sugg;
       const pz = perScatola(a);
-      const min = a.scortaMinima == null || a.scortaMinima === "" ? "—" : a.scortaMinima;
+      const min = a.scortaMinima == null || a.scortaMinima === "" ? "—" : inScatole(a, a.scortaMinima);
       return `<div class="riga-ordine" data-id="${esc(a.id)}" data-pz="${pz}">${thumb(a)}
-        <div class="nome">${esc(a.nome)}<small>Disp. ${s.disponibili} · in arrivo ${ia[a.id] || 0} · min ${min} · ${pz} pz/scatola</small></div>
+        <div class="nome">${esc(a.nome)}<small>Disp. ${s.disponibili} pz · in arrivo ${ia[a.id] || 0} pz · min ${min} · ${pz} pz/scatola</small></div>
         <div style="text-align:right"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${val === "" ? "" : esc(val)}" placeholder="0" />
         <span class="piccolo-pz">scatole = <b class="pz-tot">${(Number(val) || 0) * pz}</b> pz</span></div></div>`;
     }).join("") : '<div class="stato-vuoto">Niente da riordinare ✅</div>';
+    aggiornaLimite();
   }
   $("chk-tutti-forn").addEventListener("change", renderForn);
+  function totaleScatoleBozza() {
+    let t = 0;
+    document.querySelectorAll("#lista-riordino .riga-ordine input").forEach((i) => { t += intPos(i.value); });
+    return t;
+  }
+  function aggiornaLimite() {
+    const t = totaleScatoleBozza(), el = $("forn-limite");
+    const over = t > MAX_SCATOLE_ORDINE;
+    el.textContent = "Ordine: " + t + " / " + MAX_SCATOLE_ORDINE + " scatole (1 pedana)" + (over ? " - TROPPE: togline " + (t - MAX_SCATOLE_ORDINE) : "");
+    el.style.color = over ? "#c0392b" : "";
+    el.style.fontWeight = over ? "700" : "";
+    return t;
+  }
   $("lista-riordino").addEventListener("input", (e) => {
     const r = e.target.closest(".riga-ordine");
     if (!r) return;
     bozza[r.dataset.id] = e.target.value;
     r.querySelector(".pz-tot").textContent = (Number(e.target.value) || 0) * Number(r.dataset.pz);
+    aggiornaLimite();
   });
 
   function renderListaForn() {
@@ -512,6 +546,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (s > 0 && a) righe[a.id] = { s, p: perScatola(a), n: a.nome, c: a.codice || "" };
     });
     if (!Object.keys(righe).length) { alert("Scrivi almeno una scatola da ordinare."); return; }
+    const totSc = Object.values(righe).reduce((t, r) => t + r.s, 0);
+    if (totSc > MAX_SCATOLE_ORDINE) {
+      alert("Ordine non emesso: " + totSc + " scatole sono troppe.\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (una pedana).\nTogline almeno " + (totSc - MAX_SCATOLE_ORDINE) + ".");
+      return;
+    }
     const pezzi = Object.values(righe).reduce((t, r) => t + r.s * r.p, 0);
     if (!confirm("Creo l'ordine a Monoart: " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?")) return;
     const b = $("btn-crea-ordine-forn");
@@ -713,12 +752,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const s = statoArticolo(a, pren, arr);
         if (s.sotto || s.esaurito) rosse.add(i);
         tR += reale; tP += pren; tD += reale - pren; tA += arr;
-        return [a.nome, a.codice || "", reale, pren, reale - pren, a.scortaMinima ?? "", arr];
+        return [a.nome, a.codice || "", reale, pren, reale - pren, a.scortaMinima == null || a.scortaMinima === "" ? "" : Math.round(a.scortaMinima / perScatola(a)), arr];
       });
       body.push(["TOTALE", "", tR, tP, tD, "", tA]);
       doc.autoTable({
         startY: 22,
-        head: [["Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min.", "In arrivo"]],
+        head: [["Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min. (scat.)", "In arrivo"]],
         body,
         styles: { fontSize: 9 },
         headStyles: { fillColor: [31, 111, 92] },
