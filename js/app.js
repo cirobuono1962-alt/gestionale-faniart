@@ -526,6 +526,7 @@ document.addEventListener("DOMContentLoaded", () => {
       b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
       b.addEventListener("click", fn); ex.appendChild(b);
     };
+    if (w && !arrivato) add("✏️ Modifica ordine", "btn-secondario", () => apriModificaForn(of));
     if (w && !arrivato) add("✅ Conferma arrivo (carica in magazzino)", "btn-primario", async () => {
       const ricevute = {};
       let pezzi = 0;
@@ -549,6 +550,73 @@ document.addEventListener("DOMContentLoaded", () => {
       try { await eliminaOrdineForn(of.id); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
     });
     $("modale-forn").classList.remove("nascosto");
+  }
+  // ---- Modifica di un ordine a Monoart non ancora arrivato ----
+  function rigaModForn(artId, r) {
+    const p = Number(r.p) || 1, s = Number(r.s) || 0;
+    return `<div class="riga-ordine" data-id="${esc(artId)}" data-p="${p}" data-n="${esc(r.n || "")}" data-c="${esc(r.c || "")}">
+      <div class="nome">${esc(r.n || nomeArt(artId))}<small>${p} pz/scatola</small></div>
+      <div style="text-align:right"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${s}" />
+      <span class="piccolo-pz">scatole = <b class="pz-tot">${s * p}</b> pz</span></div></div>`;
+  }
+  function apriModificaForn(of) {
+    const altre = ordForn.filter((o) => o.stato === "inviato" && o.id !== of.id)
+      .reduce((s, o) => s + Object.values(o.righe || {}).reduce((x, r) => x + (Number(r.s) || 0), 0), 0);
+    $("forn-titolo").textContent = "Modifica ordine del " + formattaData(of.data);
+    const righeEl = $("forn-righe");
+    righeEl.innerHTML = '<p class="testo-secondario" style="margin-bottom:8px">Cambia le scatole ordinate (0 = toglie il prodotto dall\'ordine).</p>' +
+      Object.entries(of.righe || {}).map(([id, r]) => rigaModForn(id, r)).join("") +
+      '<div class="campo" style="margin-top:10px"><label for="forn-agg">Aggiungi un prodotto</label><select id="forn-agg"></select></div>' +
+      '<div class="campo"><label for="forn-note-mod">Note</label><input type="text" id="forn-note-mod" /></div>';
+    $("forn-note-mod").value = of.note || "";
+    const sel = $("forn-agg");
+    const riempi = () => {
+      const presenti = new Set([...righeEl.querySelectorAll(".riga-ordine")].map((r) => r.dataset.id));
+      sel.innerHTML = '<option value="">Scegli...</option>' + articoli.filter((x) => !presenti.has(x.id)).map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join("");
+    };
+    riempi();
+    const conta = () => {
+      let t = 0;
+      righeEl.querySelectorAll(".riga-ordine").forEach((r) => {
+        const s = intPos(r.querySelector("input").value);
+        t += s;
+        r.querySelector(".pz-tot").textContent = s * Number(r.dataset.p);
+      });
+      const tot = t + altre, over = tot > MAX_SCATOLE_ORDINE;
+      const el = $("forn-totale");
+      el.textContent = "Pedana: " + altre + " altri ordini + " + t + " di questo = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
+      el.style.color = over ? "#c0392b" : "";
+      el.style.fontWeight = over ? "700" : "";
+    };
+    righeEl.addEventListener("input", conta);
+    sel.addEventListener("change", () => {
+      const a = articoli.find((x) => x.id === sel.value);
+      if (!a) return;
+      sel.insertAdjacentHTML("beforebegin", "");
+      const tmp = document.createElement("div");
+      tmp.innerHTML = rigaModForn(a.id, { s: 1, p: perScatola(a), n: a.nome, c: a.codice || "" });
+      righeEl.insertBefore(tmp.firstElementChild, sel.closest(".campo"));
+      riempi(); conta();
+    });
+    conta();
+    const ex = $("forn-azioni");
+    ex.innerHTML = "";
+    const add = (txt, cls, fn) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
+      b.addEventListener("click", fn); ex.appendChild(b);
+    };
+    add("💾 Salva modifiche", "btn-primario", async () => {
+      const righe = {};
+      righeEl.querySelectorAll(".riga-ordine").forEach((r) => {
+        const s = intPos(r.querySelector("input").value);
+        if (s > 0) righe[r.dataset.id] = { s, p: Number(r.dataset.p) || 1, n: r.dataset.n, c: r.dataset.c };
+      });
+      if (!Object.keys(righe).length) { alert("L'ordine deve avere almeno un prodotto. Per cancellarlo usa Elimina ordine."); return; }
+      try { await modificaOrdineForn(of.id, righe, $("forn-note-mod").value.trim(), altre); chiudiForn(); }
+      catch (e) { alert(e.message); }
+    });
+    add("Annulla", "btn-secondario", () => apriForn(of.id));
   }
   function chiudiForn() { $("modale-forn").classList.add("nascosto"); fornAperto = null; }
   $("btn-chiudi-forn").addEventListener("click", chiudiForn);

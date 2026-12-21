@@ -167,4 +167,13 @@ async function annullaArrivo(of, esistenti) {
   });
   await batch.commit();
 }
+// Modifica di un ordine non ancora arrivato. altreScatole: scatole degli altri ordini in attesa.
+async function modificaOrdineForn(id, righe, note, altreScatole) {
+  const tot = Object.values(righe).reduce((t, r) => t + (Number(r.s) || 0), 0) + (Number(altreScatole) || 0);
+  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Una pedana è di " + MAX_SCATOLE_ORDINE + " scatole: con questa modifica arrivi a " + tot + ".");
+  const ref = db.collection("ordiniforn").doc(id);
+  const d = await ref.get();
+  if (!d.exists || d.data().stato !== "inviato") throw new Error("L'ordine non è più modificabile (già arrivato o eliminato).");
+  await ref.update({ righe, note: note || "" });
+}
 async function eliminaOrdineForn(id) { await db.collection("ordiniforn").doc(id).delete(); }
