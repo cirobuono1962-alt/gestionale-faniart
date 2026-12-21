@@ -350,7 +350,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("modale-titolo-articolo").textContent = a ? a.nome : "Nuovo prodotto";
     $("art-nome").value = a?.nome || "";
     $("art-codice").value = a?.codice || "";
-    $("art-perscatola").value = a ? perScatola(a) : 1;
+    $("art-perscatola").value = a ? perScatola(a) : 0;
     $("art-quantita").value = a ? a.quantita : 0;
     const pzA = a ? perScatola(a) : 1;
     $("art-scorta").value = a && a.scortaMinima != null && a.scortaMinima !== "" ? Math.round(a.scortaMinima / pzA) : "";
@@ -383,14 +383,19 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     if (!puoScrivere()) return;
     const sc = $("art-scorta").value, ob = $("art-obiettivo").value;
-    const pzS = Math.max(1, intPos($("art-perscatola").value));
+    const pzS = intPos($("art-perscatola").value);
+    if (pzS < 1) {
+      alert("Scrivi i pezzi per scatola: è obbligatorio (per esempio 10 per il sigaro, 9 per il pomodoro).");
+      $("art-perscatola").focus();
+      return;
+    }
     const b = $("btn-salva-articolo");
     b.disabled = true;
     try {
       await salvaArticolo(editArt?.id || null, {
         nome: $("art-nome").value.trim(),
         codice: $("art-codice").value.trim(),
-        perScatola: Math.max(1, intPos($("art-perscatola").value)),
+        perScatola: pzS,
         quantita: intPos($("art-quantita").value),
         scortaMinima: sc === "" ? null : intPos(sc) * pzS,
         scortaObiettivo: ob === "" ? null : intPos(ob) * pzS,
@@ -405,6 +410,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---------- Importa elenco ----------
   function parseImport(txt) {
     const out = [];
+    out.errori = [];
     txt.split(/\r?\n/).forEach((riga, i) => {
       if (!riga.trim()) return;
       const c = riga.includes("\t") ? riga.split("\t") : riga.split(";");
@@ -414,10 +420,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const min = parseInt((c[2] || "").trim(), 10);
       const giac = parseInt((c[3] || "").trim(), 10);
       if (i === 0 && /^(nome|prodotto)/i.test(nome) && isNaN(pz)) return; // riga di intestazione
+      if (!(pz > 0)) { out.errori.push(nome); return; }
       out.push({
         nome, codice: (c[4] || "").trim(),
-        perScatola: pz > 0 ? pz : 1,
-        scortaMinima: isNaN(min) || min < 0 ? null : min * (pz > 0 ? pz : 1),
+        perScatola: pz,
+        scortaMinima: isNaN(min) || min < 0 ? null : min * pz,
         scortaObiettivo: null,
         quantita: isNaN(giac) || giac < 0 ? 0 : giac,
         foto: null, note: ""
@@ -433,7 +440,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const nomi = new Set(articoli.map((a) => (a.nome || "").trim().toLowerCase()));
     const nuovi = [];
     let saltati = 0;
-    parseImport($("imp-testo").value).forEach((a) => {
+    const letti = parseImport($("imp-testo").value);
+    if (letti.errori.length) {
+      $("imp-esito").textContent = "Non importo nulla: mancano i pezzi per scatola per " + letti.errori.length + " prodotti (" + letti.errori.slice(0, 8).join(", ") + (letti.errori.length > 8 ? "..." : "") + "). Correggi e riprova.";
+      return;
+    }
+    letti.forEach((a) => {
       const k = a.nome.toLowerCase();
       if (nomi.has(k)) { saltati++; return; }
       nomi.add(k); nuovi.push(a);
