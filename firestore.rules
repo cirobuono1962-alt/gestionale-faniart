@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function ruolo() {
+      return get(/databases/$(database)/documents/utenti/$(request.auth.uid)).data.ruolo;
+    }
+    function autenticato() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/utenti/$(request.auth.uid));
+    }
+    function scrive() {
+      return autenticato() && (ruolo() == 'admin' || ruolo() == 'operatore');
+    }
+    function admin() {
+      return autenticato() && ruolo() == 'admin';
+    }
+
+    match /utenti/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || admin());
+      allow write: if admin();
+    }
+
+    match /articoli/{id} {
+      allow read: if autenticato();
+      allow create, update: if scrive();
+      allow delete: if admin();
+    }
+
+    match /ordini/{id} {
+      allow read: if autenticato();
+      allow create, update, delete: if scrive();
+    }
+
+    match /vendite/{id} {
+      allow read: if autenticato();
+      allow create: if scrive();
+      allow delete: if admin();
+    }
+
+    match /ordiniforn/{id} {
+      allow read: if autenticato();
+      allow create, update: if scrive();
+      allow delete: if admin();
+    }
+  }
+}

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Monoporzioni</title>
+  <meta name="theme-color" content="#1f6f5c" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <div id="vista-login">
+    <div class="login-box">
+      <h2>🍰 Monoporzioni</h2>
+      <form id="form-login">
+        <div class="campo">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" required autocomplete="username" />
+        </div>
+        <div class="campo">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" required autocomplete="current-password" />
+        </div>
+        <button type="submit" id="btn-login" class="btn btn-primario btn-blocco">Accedi</button>
+        <div class="errore-msg" id="login-errore"></div>
+        <button type="button" id="btn-password-dimenticata" class="link-btn">Password dimenticata?</button>
+        <div id="reset-messaggio" class="reset-msg"></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="vista-app" class="nascosto">
+    <header class="app-header">
+      <h1>🍰 Monoporzioni</h1>
+      <div class="utente-info">
+        <span id="nome-utente"></span>
+        <button id="btn-cambia-password" class="btn btn-secondario btn-piccolo">🔑</button>
+        <button id="btn-logout" class="btn btn-secondario btn-piccolo">Esci</button>
+      </div>
+    </header>
+
+    <div class="tab-bar">
+      <button class="tab-btn attivo" data-tab="ordini">📋 Ordini</button>
+      <button class="tab-btn" data-tab="magazzino">📦 Magazzino</button>
+      <button class="tab-btn" data-tab="vendite">🛒 Vendite</button>
+      <button class="tab-btn" data-tab="forn">🚚 Monoart</button>
+    </div>
+
+    <!-- ORDINI CLIENTI -->
+    <div id="tab-ordini" class="tab-content attivo">
+      <div class="container">
+        <div class="toolbar">
+          <input type="text" id="input-ricerca-ordini" placeholder="Cerca cliente..." />
+          <select id="select-stato-ordini">
+            <option value="prenotato">Da evadere</option>
+            <option value="ritirato">Evasi</option>
+            <option value="">Tutti</option>
+          </select>
+        </div>
+        <div class="barra-azioni">
+          <span class="testo-secondario">Elenco da stampare o inviare</span>
+          <button id="btn-pdf-ordini" class="btn btn-secondario btn-piccolo">🖨️ PDF ordini</button>
+        </div>
+        <div id="riepilogo-ordini" class="riepilogo"></div>
+        <div id="lista-ordini" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
+      </div>
+      <button id="fab-ordine" class="fab nascosto" title="Nuova prenotazione">+</button>
+    </div>
+
+    <!-- MAGAZZINO -->
+    <div id="tab-magazzino" class="tab-content">
+      <div class="container">
+        <div class="barra-azioni">
+          <button id="btn-pdf-magazzino" class="btn btn-secondario btn-piccolo">🖨️ PDF</button>
+          <span>
+            <button id="btn-importa" class="btn btn-secondario btn-piccolo nascosto">Importa elenco</button>
+            <button id="btn-nuovo-articolo" class="btn btn-accento btn-piccolo nascosto">+ Prodotto</button>
+          </span>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="input-ricerca-art" placeholder="Cerca per nome o codice..." />
+          <select id="select-stato-art">
+            <option value="">Tutti i prodotti</option>
+            <option value="sotto">Sotto scorta</option>
+            <option value="esaurito">Esauriti</option>
+          </select>
+        </div>
+        <div id="riepilogo-articoli" class="riepilogo"></div>
+        <div id="lista-articoli" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
+      </div>
+    </div>
+
+    <!-- VENDITE -->
+    <div id="tab-vendite" class="tab-content">
+      <div class="container">
+        <div class="barra-azioni">
+          <span class="testo-secondario">Vendita al banco (senza prenotazione)</span>
+          <button id="btn-nuova-vendita" class="btn btn-accento btn-piccolo nascosto">+ Vendita</button>
+        </div>
+        <div id="riepilogo-vendite" class="riepilogo"></div>
+        <div id="lista-vendite" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
+      </div>
+    </div>
+
+    <!-- ORDINI A MONOART -->
+    <div id="tab-forn" class="tab-content">
+      <div class="container">
+        <h3 class="sezione">Da riordinare</h3>
+        <div class="barra-azioni">
+          <label class="testo-secondario"><input type="checkbox" id="chk-tutti-forn" /> Mostra tutti i prodotti</label>
+          <button id="btn-crea-ordine-forn" class="btn btn-accento btn-piccolo nascosto">📄 Crea ordine e PDF</button>
+        </div>
+        <div id="riepilogo-forn" class="riepilogo"></div>
+        <div id="lista-riordino" class="lista"></div>
+        <div class="campo" style="margin-top:12px">
+          <label for="forn-note">Note per Monoart (opzionale)</label>
+          <input type="text" id="forn-note" placeholder="Es. consegna entro venerdì" />
+        </div>
+        <h3 class="sezione">Ordini a Monoart</h3>
+        <div id="lista-forn" class="lista"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE ORDINE CLIENTE -->
+  <div id="modale-ordine" class="overlay nascosto">
+    <div class="modale">
+      <h2 id="modale-titolo-ordine">Nuova prenotazione</h2>
+      <form id="form-ordine">
+        <div class="campo">
+          <label for="ord-cliente">Cliente</label>
+          <input type="text" id="ord-cliente" required placeholder="Nome cliente" />
+        </div>
+        <div class="riga-due">
+          <div class="campo">
+            <label for="ord-telefono">Telefono</label>
+            <input type="tel" id="ord-telefono" inputmode="tel" />
+          </div>
+          <div class="campo">
+            <label for="ord-data">Data</label>
+            <input type="date" id="ord-data" required />
+          </div>
+        </div>
+        <div class="campo">
+          <label for="ord-modalita">Ritiro o consegna</label>
+          <select id="ord-modalita">
+            <option value="ritiro">Ritiro (il cliente passa)</option>
+            <option value="consegna">Consegna (porto io)</option>
+          </select>
+        </div>
+        <div class="campo nascosto" id="campo-indirizzo">
+          <label for="ord-indirizzo">Indirizzo di consegna</label>
+          <input type="text" id="ord-indirizzo" placeholder="Via, numero, città" />
+        </div>
+        <div class="campo">
+          <label for="ord-cerca">Prodotti (quantità)</label>
+          <input type="text" id="ord-cerca" placeholder="Cerca prodotto..." />
+        </div>
+        <div id="ord-righe"></div>
+        <div id="ord-totale" class="riepilogo"></div>
+        <div class="campo">
+          <label for="ord-note">Note</label>
+          <textarea id="ord-note" rows="2"></textarea>
+        </div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-ordine" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-ordine" class="btn btn-accento">Salva</button>
+        </div>
+        <div id="ord-azioni-extra"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE VENDITA -->
+  <div id="modale-vendita" class="overlay nascosto">
+    <div class="modale">
+      <h2>Nuova vendita al dettaglio</h2>
+      <form id="form-vendita">
+        <div class="campo">
+          <label for="vend-data">Data</label>
+          <input type="date" id="vend-data" required />
+        </div>
+        <div class="campo">
+          <label for="vend-cerca">Prodotti venduti (quantità)</label>
+          <input type="text" id="vend-cerca" placeholder="Cerca prodotto..." />
+        </div>
+        <div id="vend-righe"></div>
+        <div id="vend-totale" class="riepilogo"></div>
+        <div class="campo">
+          <label for="vend-note">Note (opzionale)</label>
+          <input type="text" id="vend-note" placeholder="Es. cliente di passaggio" />
+        </div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-vendita" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-vendita" class="btn btn-accento">Salva</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE PRODOTTO -->
+  <div id="modale-articolo" class="overlay nascosto">
+    <div class="modale">
+      <h2 id="modale-titolo-articolo">Nuovo prodotto</h2>
+      <form id="form-articolo">
+        <div class="campo">
+          <label for="art-foto">Foto</label>
+          <img id="art-foto-prev" class="foto-prev nascosto" alt="" />
+          <input type="file" id="art-foto" accept="image/*" />
+          <button type="button" id="btn-rimuovi-foto" class="link-btn nascosto">Rimuovi foto</button>
+        </div>
+        <div class="campo">
+          <label for="art-nome">Nome</label>
+          <input type="text" id="art-nome" required placeholder="Es. Sigaro" />
+        </div>
+        <div class="riga-due">
+          <div class="campo">
+            <label for="art-codice">Codice Monoart</label>
+            <input type="text" id="art-codice" placeholder="Opzionale" />
+          </div>
+          <div class="campo">
+            <label for="art-perscatola">Pezzi per scatola</label>
+            <input type="number" id="art-perscatola" required min="1" step="1" inputmode="numeric" value="1" />
+          </div>
+        </div>
+        <div class="campo">
+          <label for="art-quantita">Giacenza reale (pezzi in magazzino)</label>
+          <input type="number" id="art-quantita" required min="0" step="1" inputmode="numeric" value="0" />
+        </div>
+        <div class="riga-due">
+          <div class="campo">
+            <label for="art-scorta">Scorta minima</label>
+            <input type="number" id="art-scorta" min="0" step="1" inputmode="numeric" placeholder="Pezzi" />
+          </div>
+          <div class="campo">
+            <label for="art-obiettivo">Riordina fino a</label>
+            <input type="number" id="art-obiettivo" min="0" step="1" inputmode="numeric" placeholder="Opzionale" />
+          </div>
+        </div>
+        <div class="campo">
+          <label for="art-note">Note</label>
+          <textarea id="art-note" rows="2"></textarea>
+        </div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-articolo" class="btn btn-secondario">Annulla</button>
+          <button type="submit" id="btn-salva-articolo" class="btn btn-accento">Salva</button>
+        </div>
+        <div id="art-azioni-extra"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE IMPORTA ELENCO -->
+  <div id="modale-import" class="overlay nascosto">
+    <div class="modale">
+      <h2>Importa elenco prodotti</h2>
+      <form id="form-import">
+        <p class="testo-secondario" style="margin-bottom:10px">Una riga per prodotto, con i campi separati da punto e virgola (oppure incolla da Excel):<br /><b>nome; pezzi per scatola; scorta minima; giacenza; codice</b><br />Pezzi per scatola, scorta, giacenza e codice sono facoltativi. I prodotti già presenti vengono saltati.</p>
+        <textarea id="imp-testo" placeholder="Sigaro; 10; 20; 35&#10;Pomodoro; 9; 18; 12"></textarea>
+        <div id="imp-esito" class="riepilogo"></div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-import" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-import" class="btn btn-accento">Importa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE ORDINE MONOART -->
+  <div id="modale-forn" class="overlay nascosto">
+    <div class="modale">
+      <h2 id="forn-titolo">Ordine a Monoart</h2>
+      <div id="forn-righe"></div>
+      <div id="forn-totale" class="riepilogo"></div>
+      <div id="forn-azioni"></div>
+      <div class="modale-azioni">
+        <button type="button" id="btn-chiudi-forn" class="btn btn-secondario">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/magazzino.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
