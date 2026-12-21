@@ -133,9 +133,10 @@ async function annullaVendita(v, esistenti) {
 
 // ---- Ordini a Monoart ----
 // righe: { artId: { s: scatole, p: pezzi per scatola, n: nome, c: codice } }
-async function creaOrdineForn(data, righe, note) {
-  const tot = Object.values(righe).reduce((t, r) => t + (Number(r.s) || 0), 0);
-  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Un ordine non può superare " + MAX_SCATOLE_ORDINE + " scatole (una pedana): ne hai " + tot + ".");
+// giaInOrdine: scatole già ordinate e non ancora arrivate. Il limite vale sul totale (una pedana).
+async function creaOrdineForn(data, righe, note, giaInOrdine) {
+  const tot = Object.values(righe).reduce((t, r) => t + (Number(r.s) || 0), 0) + (Number(giaInOrdine) || 0);
+  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Una pedana è di " + MAX_SCATOLE_ORDINE + " scatole: con questo ordine arrivi a " + tot + ".");
   const FV = firebase.firestore.FieldValue;
   const ref = await db.collection("ordiniforn").add({
     data, righe, note: note || "", stato: "inviato", creatoIl: FV.serverTimestamp(), creatoDa: currentUser.uid

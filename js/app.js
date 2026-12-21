@@ -467,10 +467,16 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("#lista-riordino .riga-ordine input").forEach((i) => { t += intPos(i.value); });
     return t;
   }
+  // scatole già ordinate a Monoart e non ancora arrivate
+  function scatoleInOrdine() {
+    return ordForn.filter((o) => o.stato === "inviato")
+      .reduce((s, o) => s + Object.values(o.righe || {}).reduce((x, r) => x + (Number(r.s) || 0), 0), 0);
+  }
   function aggiornaLimite() {
     const t = totaleScatoleBozza(), el = $("forn-limite");
-    const over = t > MAX_SCATOLE_ORDINE;
-    el.textContent = "Ordine: " + t + " / " + MAX_SCATOLE_ORDINE + " scatole (1 pedana)" + (over ? " - TROPPE: togline " + (t - MAX_SCATOLE_ORDINE) : "");
+    const gia = scatoleInOrdine(), tot = gia + t;
+    const over = tot > MAX_SCATOLE_ORDINE;
+    el.textContent = "Pedana: " + gia + " già in ordine + " + t + " di questo ordine = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
     el.style.color = over ? "#c0392b" : "";
     el.style.fontWeight = over ? "700" : "";
     return t;
@@ -558,8 +564,9 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     if (!Object.keys(righe).length) { alert("Scrivi almeno una scatola da ordinare."); return; }
     const totSc = Object.values(righe).reduce((t, r) => t + r.s, 0);
-    if (totSc > MAX_SCATOLE_ORDINE) {
-      alert("Ordine non emesso: " + totSc + " scatole sono troppe.\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (una pedana).\nTogline almeno " + (totSc - MAX_SCATOLE_ORDINE) + ".");
+    const gia = scatoleInOrdine();
+    if (gia + totSc > MAX_SCATOLE_ORDINE) {
+      alert("Ordine non emesso: " + gia + " scatole già in ordine + " + totSc + " di questo ordine = " + (gia + totSc) + ".\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (una pedana).\nTogline almeno " + (gia + totSc - MAX_SCATOLE_ORDINE) + ".");
       return;
     }
     const pezzi = Object.values(righe).reduce((t, r) => t + r.s * r.p, 0);
@@ -568,7 +575,7 @@ document.addEventListener("DOMContentLoaded", () => {
     b.disabled = true;
     const ordine = { data: oggiISO(), righe, note: $("forn-note").value.trim() };
     try {
-      await creaOrdineForn(ordine.data, righe, ordine.note);
+      await creaOrdineForn(ordine.data, righe, ordine.note, gia);
       bozza = {};
       $("forn-note").value = "";
     } catch (err) { alert("Errore nel salvataggio dell'ordine: " + err.message); b.disabled = false; return; }
@@ -651,6 +658,9 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.text("Riepilogo merce in ordine a Monoart", 14, 16);
       doc.setFontSize(11);
       doc.text("Al " + formattaData(oggiISO()) + " - " + aperti.length + " ordini in attesa di arrivo", 14, 24);
+      const totScat = scatoleInOrdine();
+      doc.text("Scatole in ordine: " + totScat + " / " + MAX_SCATOLE_ORDINE + " (1 pedana)", 14, 30);
+      if (totScat > MAX_SCATOLE_ORDINE) { doc.setTextColor(192, 57, 43); doc.text("ATTENZIONE: superata la pedana di " + (totScat - MAX_SCATOLE_ORDINE) + " scatole", 110, 30); doc.setTextColor(0); }
       const tot = {};
       aperti.forEach((o) => Object.entries(o.righe || {}).forEach(([id, r]) => {
         const s = Number(r.s) || 0, p = Number(r.p) || 1;
@@ -662,9 +672,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const body = prodotti.map((t) => { tS += t.s; tP += t.pz; return [t.n, t.c, t.s, t.p, t.pz]; });
       body.push(["TOTALE", "", tS, "", tP]);
       doc.setFontSize(13);
-      doc.text("Totale per prodotto", 14, 33);
+      doc.text("Totale per prodotto", 14, 39);
       doc.autoTable({
-        startY: 36,
+        startY: 42,
         head: [["Prodotto", "Codice", "Scatole", "Pezzi per scatola", "Pezzi totali"]],
         body,
         styles: { fontSize: 10 },
