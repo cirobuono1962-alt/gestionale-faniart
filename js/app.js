@@ -157,7 +157,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const w = puoScrivere();
     const ritirato = o?.stato === "ritirato";
     const p = prenotati();
-    $("modale-titolo-ordine").textContent = o ? "Ordine di " + o.cliente : "Nuova prenotazione";
+    $("modale-titolo-ordine").textContent = o ? "Ordine di " + o.cliente : "Nuovo ordine cliente";
     $("ord-cliente").value = o?.cliente || "";
     $("ord-telefono").value = o?.telefono || "";
     $("ord-data").value = o?.dataRitiro || "";
@@ -511,7 +511,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function renderListaForn() {
-    const l = ordForn.slice().sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 40);
+    // per data (più recente in alto); a parità di giorno, l'ordine creato per ultimo sta sopra
+    const ms = (x) => (x.creatoIl && x.creatoIl.toMillis ? x.creatoIl.toMillis() : Number.MAX_SAFE_INTEGER);
+    const l = ordForn.slice().sort((a, b) => (b.data || "").localeCompare(a.data || "") || ms(b) - ms(a)).slice(0, 40);
     $("lista-forn").innerHTML = l.length ? l.map((o) => {
       const righe = Object.values(o.righe || {});
       const sc = righe.reduce((s, r) => s + (Number(r.s) || 0), 0);
@@ -524,7 +526,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="titolo">Ordine del ${formattaData(o.data)}</div>
         <div class="dettagli">${righe.length} prodotti · ${sc} scatole · ${pz} pezzi</div>
         <div class="dettagli">${b}</div></div></div>`;
-    }).join("") : '<div class="stato-vuoto">Nessun ordine a Monoart.</div>';
+    }).join("") : '<div class="stato-vuoto">Nessun ordine a fornitore.</div>';
   }
   $("lista-forn").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) apriForn(c.dataset.id); });
 
@@ -536,7 +538,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const w = puoScrivere();
     const arrivato = of.stato === "arrivato";
     const haRic = totaleRicevute(of) > 0;
-    $("forn-titolo").textContent = "Ordine a Monoart del " + formattaData(of.data);
+    $("forn-titolo").textContent = "Ordine a fornitore (Monoart) del " + formattaData(of.data);
     $("forn-totale").textContent = ""; $("forn-totale").style.color = ""; $("forn-totale").style.fontWeight = "";
     $("forn-righe").innerHTML = (arrivato
       ? '<p class="testo-secondario" style="margin-bottom:8px">' + (of.chiusoParziale ? "Chiuso con arrivo parziale: la merce mancante non è più attesa." : "Ricevuto e caricato in magazzino.") + "</p>"
@@ -589,13 +591,13 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     if (isAdmin()) add("Elimina ordine", "btn-pericolo", async () => {
       const avv = arrivato || haRic ? "\nAttenzione: ha già merce ricevuta, il magazzino NON viene ripristinato." : "";
-      if (!confirm("Eliminare questo ordine a Monoart?" + avv)) return;
+      if (!confirm("Eliminare questo ordine a fornitore?" + avv)) return;
       try { await eliminaOrdineForn(of.id); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
     });
     $("modale-forn").classList.remove("nascosto");
   }
 
-  // ---- Modifica di un ordine a Monoart non ancora arrivato ----
+  // ---- Modifica di un ordine a fornitore non ancora arrivato ----
   let ricevuteMod = {};
   const ricevuteDi = (id) => Number(ricevuteMod[id]) || 0;
   function rigaModForn(artId, r) {
@@ -608,7 +610,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function apriModificaForn(of) {
     const altre = ordForn.filter((o) => o.stato === "inviato" && o.id !== of.id).reduce((s, o) => s + totaleMancanti(o), 0);
     ricevuteMod = of.ricevute || {};
-    $("forn-titolo").textContent = "Modifica ordine del " + formattaData(of.data);
+    $("forn-titolo").textContent = "Modifica ordine a fornitore del " + formattaData(of.data);
     const righeEl = $("forn-righe");
     righeEl.innerHTML = '<p class="testo-secondario" style="margin-bottom:8px">Cambia le scatole ordinate (0 = toglie il prodotto dall\'ordine).</p>' +
       Object.entries(of.righe || {}).map(([id, r]) => rigaModForn(id, r)).join("") +
@@ -684,7 +686,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     const pezzi = Object.values(righe).reduce((t, r) => t + r.s * r.p, 0);
-    if (!confirm("Creo l'ordine a Monoart: " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?")) return;
+    if (!confirm("Creo l'ordine a fornitore (Monoart): " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?")) return;
     const b = $("btn-crea-ordine-forn");
     b.disabled = true;
     const ordine = { data: oggiISO(), righe, note: $("forn-note").value.trim() };
@@ -730,7 +732,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const JsPDF = await preparaPdf();
     const doc = new JsPDF();
     doc.setFontSize(18);
-    doc.text("Ordine a Monoart", 14, 16);
+    doc.text("Ordine a fornitore - Monoart", 14, 16);
     doc.setFontSize(11);
     doc.text("Data: " + formattaData(of.data), 14, 24);
     const righe = Object.values(of.righe || {}).sort((a, b) => (a.n || "").localeCompare(b.n || ""));
@@ -762,14 +764,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("btn-pdf-riepilogo-forn").addEventListener("click", async () => {
     const aperti = ordForn.filter((o) => o.stato === "inviato").sort((x, y) => (x.data || "").localeCompare(y.data || ""));
-    if (!aperti.length) { alert("Non c'è nulla in ordine a Monoart."); return; }
+    if (!aperti.length) { alert("Non c'è nulla in ordine al fornitore."); return; }
     const b = $("btn-pdf-riepilogo-forn");
     b.disabled = true;
     try {
       const JsPDF = await preparaPdf();
       const doc = new JsPDF();
       doc.setFontSize(18);
-      doc.text("Riepilogo merce in ordine a Monoart", 14, 16);
+      doc.text("Riepilogo merce in ordine al fornitore (Monoart)", 14, 16);
       doc.setFontSize(11);
       doc.text("Al " + formattaData(oggiISO()) + " - " + aperti.length + " ordini in attesa di arrivo", 14, 24);
       const totScat = scatoleInOrdine();
@@ -833,7 +835,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const JsPDF = await preparaPdf();
       const doc = new JsPDF({ orientation: "landscape" });
       doc.setFontSize(16);
-      doc.text("Ordini da evadere - " + formattaData(oggiISO()), 14, 15);
+      doc.text("Ordini clienti da evadere - " + formattaData(oggiISO()), 14, 15);
       const totProd = {};
       let totPezzi = 0;
       const body = l.map((o) => {
