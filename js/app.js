@@ -309,13 +309,23 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fotoCorrente) { prev.src = fotoCorrente; prev.classList.remove("nascosto"); }
     else { prev.removeAttribute("src"); prev.classList.add("nascosto"); }
     $("btn-rimuovi-foto").classList.toggle("nascosto", !fotoCorrente || !puoScrivere());
+    $("btn-scegli-foto").textContent = fotoCorrente ? "📷 Cambia foto" : "📷 Scegli foto";
+    $("btn-scegli-foto").classList.toggle("nascosto", !puoScrivere());
   }
-  $("art-foto").addEventListener("change", async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    try { fotoCorrente = await comprimiFoto(f); mostraFoto(); } catch (err) { alert(err.message); }
-    e.target.value = "";
-  });
+  // il campo file viene ricreato ad ogni scelta, così resta sempre utilizzabile
+  function collegaFoto(inp) {
+    inp.addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try { fotoCorrente = await comprimiFoto(f); mostraFoto(); } catch (err) { alert(err.message); }
+      const nuovo = inp.cloneNode();
+      nuovo.value = "";
+      inp.replaceWith(nuovo);
+      collegaFoto(nuovo);
+    });
+  }
+  collegaFoto($("art-foto"));
+  $("btn-scegli-foto").addEventListener("click", () => $("art-foto").click());
   $("btn-rimuovi-foto").addEventListener("click", () => { fotoCorrente = null; mostraFoto(); });
 
   // scorte memorizzate in pezzi, mostrate in scatole (+ totale pezzi)
