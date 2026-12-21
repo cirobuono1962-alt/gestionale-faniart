@@ -227,7 +227,7 @@
           </div>
           <div class="campo">
             <label for="art-perscatola">Pezzi per scatola</label>
-            <input type="number" id="art-perscatola" required min="1" step="1" inputmode="numeric" value="1" />
+            <input type="number" id="art-perscatola" required min="1" step="1" inputmode="numeric" value="0" />
           </div>
         </div>
         <div class="campo">
@@ -265,7 +265,7 @@
     <div class="modale">
       <h2>Importa elenco prodotti</h2>
       <form id="form-import">
-        <p class="testo-secondario" style="margin-bottom:10px">Una riga per prodotto, con i campi separati da punto e virgola (oppure incolla da Excel):<br /><b>nome; pezzi per scatola; scorta minima (in scatole); giacenza (in pezzi); codice</b><br />Pezzi per scatola, scorta, giacenza e codice sono facoltativi. I prodotti già presenti vengono saltati.</p>
+        <p class="testo-secondario" style="margin-bottom:10px">Una riga per prodotto, con i campi separati da punto e virgola (oppure incolla da Excel):<br /><b>nome; pezzi per scatola; scorta minima (in scatole); giacenza (in pezzi); codice</b><br />I <b>pezzi per scatola sono obbligatori</b>; scorta, giacenza e codice sono facoltativi. I prodotti già presenti vengono saltati.</p>
         <textarea id="imp-testo" placeholder="Sigaro; 10; 2; 35&#10;Pomodoro; 9; 2; 12"></textarea>
         <div id="imp-esito" class="riepilogo"></div>
         <div class="modale-azioni">
