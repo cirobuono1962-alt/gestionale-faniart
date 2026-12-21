@@ -589,6 +589,66 @@ document.addEventListener("DOMContentLoaded", () => {
     await esportaPdf(doc, "ordine-monoart-" + of.data + ".pdf");
   }
 
+  $("btn-pdf-riepilogo-forn").addEventListener("click", async () => {
+    const aperti = ordForn.filter((o) => o.stato === "inviato").sort((x, y) => (x.data || "").localeCompare(y.data || ""));
+    if (!aperti.length) { alert("Non c'è nulla in ordine a Monoart."); return; }
+    const b = $("btn-pdf-riepilogo-forn");
+    b.disabled = true;
+    try {
+      const JsPDF = await preparaPdf();
+      const doc = new JsPDF();
+      doc.setFontSize(18);
+      doc.text("Riepilogo merce in ordine a Monoart", 14, 16);
+      doc.setFontSize(11);
+      doc.text("Al " + formattaData(oggiISO()) + " - " + aperti.length + " ordini in attesa di arrivo", 14, 24);
+      const tot = {};
+      aperti.forEach((o) => Object.entries(o.righe || {}).forEach(([id, r]) => {
+        const s = Number(r.s) || 0, p = Number(r.p) || 1;
+        const t = tot[id] || (tot[id] = { n: r.n || "", c: r.c || "", s: 0, p, pz: 0 });
+        t.s += s; t.pz += s * p;
+      }));
+      const prodotti = Object.values(tot).sort((x, y) => x.n.localeCompare(y.n));
+      let tS = 0, tP = 0;
+      const body = prodotti.map((t) => { tS += t.s; tP += t.pz; return [t.n, t.c, t.s, t.p, t.pz]; });
+      body.push(["TOTALE", "", tS, "", tP]);
+      doc.setFontSize(13);
+      doc.text("Totale per prodotto", 14, 33);
+      doc.autoTable({
+        startY: 36,
+        head: [["Prodotto", "Codice", "Scatole", "Pezzi per scatola", "Pezzi totali"]],
+        body,
+        styles: { fontSize: 10 },
+        headStyles: { fillColor: [31, 111, 92] },
+        columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" } },
+        didParseCell: (d) => {
+          testaDx([2, 3, 4])(d);
+          if (d.section === "body" && d.row.index === body.length - 1) d.cell.styles.fontStyle = "bold";
+        }
+      });
+      const y = doc.lastAutoTable.finalY + 12;
+      doc.setFontSize(13);
+      doc.text("Dettaglio ordini", 14, y);
+      const det = aperti.map((o) => {
+        const righe = Object.values(o.righe || {}).sort((x, z) => (x.n || "").localeCompare(z.n || ""));
+        const sc = righe.reduce((s, r) => s + (Number(r.s) || 0), 0);
+        const pz = righe.reduce((s, r) => s + (Number(r.s) || 0) * (Number(r.p) || 1), 0);
+        const elenco = righe.map((r) => (r.n || "") + " x" + (Number(r.s) || 0)).join(", ");
+        return [formattaData(o.data), elenco, sc, pz];
+      });
+      doc.autoTable({
+        startY: y + 3,
+        head: [["Data", "Prodotti (scatole)", "Scatole", "Pezzi"]],
+        body: det,
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [31, 111, 92] },
+        columnStyles: { 0: { cellWidth: 24 }, 2: { halign: "right", cellWidth: 20 }, 3: { halign: "right", cellWidth: 20 } },
+        didParseCell: testaDx([2, 3])
+      });
+      await esportaPdf(doc, "riepilogo-in-ordine-monoart-" + oggiISO() + ".pdf");
+    } catch (err) { alert("Impossibile creare il PDF: " + err.message); }
+    b.disabled = false;
+  });
+
   $("btn-pdf-ordini").addEventListener("click", async () => {
     const l = ordini.filter((o) => o.stato === "prenotato").sort((a, b) => (a.dataRitiro || "").localeCompare(b.dataRitiro || ""));
     if (!l.length) { alert("Nessun ordine da evadere."); return; }
