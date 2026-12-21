@@ -118,9 +118,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Righe con quantità (ordini clienti e vendite)
   function riga(a, disp, val) {
-    return `<div class="riga-ordine" data-id="${esc(a.id)}" data-disp="${disp}" data-reale="${Number(a.quantita) || 0}" data-nome="${esc((a.nome || "").toLowerCase())}">
-      ${thumb(a)}<div class="nome">${esc(a.nome)}<small>disponibili: ${disp}</small></div>
-      <input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${val || ""}" placeholder="0" /></div>`;
+    const pz = perScatola(a);
+    return `<div class="riga-ordine" data-id="${esc(a.id)}" data-pz="${pz}" data-disp="${disp}" data-reale="${Number(a.quantita) || 0}" data-nome="${esc((a.nome || "").toLowerCase())}">
+      ${thumb(a)}<div class="nome">${esc(a.nome)}<small>disponibili: ${disp} pz · ${pz} pz/scatola</small></div>
+      <div class="qta-col"><div class="qta-riga"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${val || ""}" placeholder="0" />
+      <select class="unita-sel"><option value="pz">pz</option><option value="sc">scatole</option></select></div>
+      <span class="piccolo-pz conv"></span></div></div>`;
+  }
+  // quantità della riga in pezzi (le scatole vengono moltiplicate per i pezzi per scatola)
+  function qtaPezzi(r) {
+    const q = intPos(r.querySelector("input").value);
+    return r.querySelector(".unita-sel").value === "sc" ? q * Number(r.dataset.pz) : q;
   }
   function filtraRighe(contId, testo) {
     const t = testo.trim().toLowerCase();
@@ -129,9 +137,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function totaleRighe(contId, outId) {
     let tot = 0;
     document.querySelectorAll("#" + contId + " .riga-ordine").forEach((r) => {
-      const q = Number(r.querySelector("input").value) || 0;
+      const q = qtaPezzi(r);
       tot += q;
       r.classList.toggle("eccesso", q > Number(r.dataset.disp));
+      r.querySelector(".conv").textContent = r.querySelector(".unita-sel").value === "sc" && q ? "= " + q + " pz" : "";
     });
     $(outId).textContent = "Totale: " + tot + " pezzi";
   }
@@ -139,6 +148,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function aggiornaModalita() { $("campo-indirizzo").classList.toggle("nascosto", $("ord-modalita").value !== "consegna"); }
   $("ord-modalita").addEventListener("change", aggiornaModalita);
   $("ord-righe").addEventListener("input", () => totaleRighe("ord-righe", "ord-totale"));
+  $("ord-righe").addEventListener("change", () => totaleRighe("ord-righe", "ord-totale"));
   $("ord-cerca").addEventListener("input", () => filtraRighe("ord-righe", $("ord-cerca").value));
 
   function apriOrdine(id) {
@@ -197,7 +207,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const righe = {};
     const eccesso = [];
     document.querySelectorAll("#ord-righe .riga-ordine").forEach((r) => {
-      const q = intPos(r.querySelector("input").value);
+      const q = qtaPezzi(r);
       if (q > 0) { righe[r.dataset.id] = q; if (q > Number(r.dataset.disp)) eccesso.push(nomeArt(r.dataset.id)); }
     });
     if (!Object.keys(righe).length) { alert("Inserisci almeno un prodotto."); return; }
@@ -241,6 +251,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try { await annullaVendita(v, esistenti()); } catch (err) { alert("Errore: " + err.message); }
   });
   $("vend-righe").addEventListener("input", () => totaleRighe("vend-righe", "vend-totale"));
+  $("vend-righe").addEventListener("change", () => totaleRighe("vend-righe", "vend-totale"));
   $("vend-cerca").addEventListener("input", () => filtraRighe("vend-righe", $("vend-cerca").value));
   $("btn-nuova-vendita").addEventListener("click", () => {
     const p = prenotati();
@@ -260,7 +271,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const righe = {};
     const oltreDisp = [];
     for (const r of document.querySelectorAll("#vend-righe .riga-ordine")) {
-      const q = intPos(r.querySelector("input").value);
+      const q = qtaPezzi(r);
       if (q <= 0) continue;
       if (q > Number(r.dataset.reale)) { alert("Non puoi vendere più di quelli in magazzino: " + nomeArt(r.dataset.id) + " (" + r.dataset.reale + ")."); return; }
       if (q > Number(r.dataset.disp)) oltreDisp.push(nomeArt(r.dataset.id));
