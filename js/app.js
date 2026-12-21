@@ -500,7 +500,17 @@ document.addEventListener("DOMContentLoaded", () => {
     el.textContent = "Pedana: " + gia + " già in ordine + " + t + " di questo ordine = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
     el.style.color = over ? "#c0392b" : "";
     el.style.fontWeight = over ? "700" : "";
+    aggiornaBottoneOrdine(t);
     return t;
+  }
+  // arancio = ordine da creare, verde = ordine creato (in attesa di arrivo), grigio = niente da ordinare
+  function aggiornaBottoneOrdine(t) {
+    const b = $("btn-crea-ordine-forn");
+    const apertoOrd = ordForn.some((o) => o.stato === "inviato");
+    b.classList.remove("btn-accento", "btn-primario", "btn-secondario");
+    if (t > 0) { b.classList.add("btn-accento"); b.textContent = "📄 Crea ordine"; }
+    else if (apertoOrd) { b.classList.add("btn-primario"); b.textContent = "✅ Ordine creato"; }
+    else { b.classList.add("btn-secondario"); b.textContent = "Crea ordine"; }
   }
   $("lista-riordino").addEventListener("input", (e) => {
     const r = e.target.closest(".riga-ordine");
@@ -695,8 +705,6 @@ document.addEventListener("DOMContentLoaded", () => {
       bozza = {};
       $("forn-note").value = "";
     } catch (err) { alert("Errore nel salvataggio dell'ordine: " + err.message); b.disabled = false; return; }
-    try { await pdfOrdineForn(ordine); }
-    catch (err) { alert("Ordine salvato, ma il PDF non è stato creato: " + err.message + "\nPuoi scaricarlo dall'elenco degli ordini."); }
     b.disabled = false;
     renderForn();
   });
