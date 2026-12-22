@@ -944,18 +944,18 @@ document.addEventListener("DOMContentLoaded", () => {
         const s = statoArticolo(a, pren, arr);
         if (s.sotto || s.esaurito) rosse.add(i);
         tR += reale; tP += pren; tD += reale - pren; tA += arr;
-        return [a.nome, a.codice || "", reale, pren, reale - pren, a.scortaMinima == null || a.scortaMinima === "" ? "" : Math.round(a.scortaMinima / perScatola(a)), arr];
+        return [i + 1, a.nome, a.codice || "", reale, pren, reale - pren, a.scortaMinima == null || a.scortaMinima === "" ? "" : Math.round(a.scortaMinima / perScatola(a)), arr];
       });
-      body.push(["TOTALE", "", tR, tP, tD, "", tA]);
+      body.push(["", "TOTALE (" + articoli.length + " prodotti)", "", tR, tP, tD, "", tA]);
       doc.autoTable({
         startY: 22,
-        head: [["Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min. (scat.)", "In arrivo"]],
+        head: [["N.", "Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min. (scat.)", "In arrivo"]],
         body,
         styles: { fontSize: 9 },
         headStyles: { fillColor: [31, 111, 92] },
-        columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" } },
+        columnStyles: { 0: { halign: "right", cellWidth: 10 }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" } },
         didParseCell: (d) => {
-          testaDx([2, 3, 4, 5, 6])(d);
+          testaDx([0, 3, 4, 5, 6, 7])(d);
           if (d.section === "body" && d.row.index === body.length - 1) d.cell.styles.fontStyle = "bold";
           if (d.section === "body" && rosse.has(d.row.index)) d.cell.styles.textColor = [192, 57, 43];
         }
