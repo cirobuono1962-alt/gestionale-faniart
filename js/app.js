@@ -379,6 +379,42 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-annulla-articolo").addEventListener("click", chiudiArticolo);
   $("modale-articolo").addEventListener("click", (e) => { if (e.target === $("modale-articolo")) chiudiArticolo(); });
 
+  // ---- Controllo doppioni: stesso nome o stessa foto ----
+  const chiaveNome = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  // impronta della foto: 64 bit che descrivono la luminosità (due foto uguali danno impronte uguali o quasi)
+  function impronta(src) {
+    return new Promise((res) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas"); c.width = 9; c.height = 8;
+        const x = c.getContext("2d"); x.drawImage(img, 0, 0, 9, 8);
+        const d = x.getImageData(0, 0, 9, 8).data, g = (i) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        let bit = "";
+        for (let r = 0; r < 8; r++) for (let k = 0; k < 8; k++) { const i = (r * 9 + k) * 4; bit += g(i) > g(i + 4) ? "1" : "0"; }
+        res(bit);
+      };
+      img.onerror = () => res(null);
+      img.src = src;
+    });
+  }
+  const distanza = (p, q) => { let n = 0; for (let i = 0; i < 64; i++) if (p[i] !== q[i]) n++; return n; };
+  async function trovaDoppione(nome, foto, idEscluso) {
+    const k = chiaveNome(nome);
+    const altri = articoli.filter((x) => x.id !== idEscluso);
+    const perNome = altri.find((x) => chiaveNome(x.nome) === k);
+    if (perNome) return { art: perNome, motivo: "nome" };
+    if (foto) {
+      const mia = await impronta(foto);
+      if (mia) for (const x of altri) {
+        if (!x.foto) continue;
+        if (x.foto === foto) return { art: x, motivo: "foto" };
+        const h = x.fotoImpronta || (await impronta(x.foto));
+        if (h && distanza(mia, h) <= 3) return { art: x, motivo: "foto" };
+      }
+    }
+    return null;
+  }
+
   $("form-articolo").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!puoScrivere()) return;
@@ -392,6 +428,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const b = $("btn-salva-articolo");
     b.disabled = true;
     try {
+      const dop = await trovaDoppione($("art-nome").value, fotoCorrente, editArt?.id || null);
+      if (dop) {
+        alert(dop.motivo === "nome"
+          ? "Esiste già un prodotto con questo nome: «" + dop.art.nome + "». Non posso salvarlo due volte."
+          : "Questa foto è uguale a quella del prodotto «" + dop.art.nome + "». Sembra lo stesso prodotto: non lo salvo due volte.");
+        b.disabled = false;
+        return;
+      }
+      const imp = fotoCorrente ? await impronta(fotoCorrente) : null;
       await salvaArticolo(editArt?.id || null, {
         nome: $("art-nome").value.trim(),
         codice: $("art-codice").value.trim(),
@@ -400,6 +445,7 @@ document.addEventListener("DOMContentLoaded", () => {
         scortaMinima: sc === "" ? null : intPos(sc) * pzS,
         scortaObiettivo: ob === "" ? null : intPos(ob) * pzS,
         foto: fotoCorrente || null,
+        fotoImpronta: imp,
         note: $("art-note").value.trim()
       });
       chiudiArticolo();
@@ -437,7 +483,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("form-import").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!puoScrivere()) return;
-    const nomi = new Set(articoli.map((a) => (a.nome || "").trim().toLowerCase()));
+    const nomi = new Set(articoli.map((a) => chiaveNome(a.nome)));
     const nuovi = [];
     let saltati = 0;
     const letti = parseImport($("imp-testo").value);
@@ -446,7 +492,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     letti.forEach((a) => {
-      const k = a.nome.toLowerCase();
+      const k = chiaveNome(a.nome);
       if (nomi.has(k)) { saltati++; return; }
       nomi.add(k); nuovi.push(a);
     });
