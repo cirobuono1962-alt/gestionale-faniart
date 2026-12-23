@@ -114,3 +114,6 @@ h3.sezione { margin: 18px 0 10px; font-size: 1rem; color: var(--c1-scuro); }
 .tab-btn .ico { font-size: 1.3rem; line-height: 1; }
 .tab-btn.attivo { background: var(--c1); border-color: var(--c1); color: #fff; }
 @media (min-width: 600px) { .tab-btn { font-size: .85rem; flex-direction: row; gap: 8px; min-height: 48px; } }
+
+/* Tasti Chiudi / Salva sempre visibili in fondo alla finestra, anche scorrendo l'elenco */
+.modale-azioni { position: sticky; bottom: -22px; z-index: 5; background: #fff; margin: 14px -20px -22px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--bordo); }
