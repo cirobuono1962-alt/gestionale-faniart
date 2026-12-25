@@ -48,7 +48,7 @@ function calcolaInArrivo(ordForn) {
 }
 
 // Limite della pedana per l'ordine a Monoart: altezza totale max 180 cm, scatole alte 11 cm, pedana 15 cm, 8 scatole per strato
-// 15 strati x 11 cm + 15 cm = 180 cm -> 15 x 8 = 120 scatole al massimo, sul totale di tutti gli ordini ancora in arrivo.
+// 15 strati x 11 cm + 15 cm = 180 cm -> 15 x 8 = 120 scatole al massimo, sul totale di tutti gli ordini ancora in arrivo; oltre si passa al pallet successivo.
 
 // Un prodotto è da riordinare quando i disponibili (giacenza - prenotati), contando anche quanto è già in arrivo
 // da Monoart, scendono alla scorta minima.
@@ -270,12 +270,9 @@ async function annullaVendita(v, esistenti) {
 // ---- Ordini al fornitore Monoart ----
 // righe: { artId: { s: scatole, p: pezzi per scatola, n: nome, c: codice } }
 const elencoForn = (righe) => Object.values(righe || {}).map((r) => (Number(r.s) || 0) + "× " + r.n).join(", ");
-const erroreLimite = (tot) => "Il limite è " + MAX_SCATOLE_ORDINE + " scatole (pedana alta max " + PALLET.altezzaMax + " cm): arrivi a " + tot + ".";
-// giaInOrdine: scatole già ordinate e non ancora arrivate. Il limite vale sul totale (una pedana).
+// Oltre 120 scatole sul totale degli ordini in arrivo servono più pallet: non è un blocco.
 async function creaOrdineForn(data, righe, note, giaInOrdine) {
-  const tot = Object.values(righe).reduce((t, r) => t + (Number(r.s) || 0), 0) + (Number(giaInOrdine) || 0);
-  if (tot > MAX_SCATOLE_ORDINE) throw new Error(erroreLimite(tot));
-  const batch = db.batch(), ref = db.collection("ordiniforn").doc();
+    const batch = db.batch(), ref = db.collection("ordiniforn").doc();
   batch.set(ref, { data, righe, note: note || "", stato: "inviato", creatoIl: FV.serverTimestamp(), creatoDa: currentUser.uid });
   registra(batch, "fornitore", "Ordine a Monoart creato", elencoForn(righe) + (note ? " · " + note : ""), ref.id);
   await batch.commit();
@@ -320,12 +317,9 @@ async function modificaOrdineForn(id, righe, note, altreScatole) {
   const ref = db.collection("ordiniforn").doc(id), d = await ref.get();
   if (!d.exists || d.data().stato !== "inviato") throw new Error("L'ordine non è più modificabile (già arrivato o eliminato).");
   const ric = d.data().ricevute || {};
-  let tot = Number(altreScatole) || 0;
   Object.entries(ric).forEach(([aid, s]) => {
     if ((Number(s) || 0) > 0 && (!righe[aid] || Number(righe[aid].s) < Number(s))) throw new Error("Hai già ricevuto " + s + " scatole di «" + ((d.data().righe[aid] || {}).n || "un prodotto") + "»: non puoi ordinarne meno.");
   });
-  Object.entries(righe).forEach(([aid, r]) => { tot += Math.max(0, (Number(r.s) || 0) - (Number(ric[aid]) || 0)); });
-  if (tot > MAX_SCATOLE_ORDINE) throw new Error(erroreLimite(tot));
   const batch = db.batch();
   batch.update(ref, { righe, note: note || "" });
   registra(batch, "fornitore", "Ordine a Monoart modificato", "ordine del " + formattaData(d.data().data) + " · " + elencoForn(righe), id);
