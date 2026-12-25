@@ -543,7 +543,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const t = totaleScatoleBozza(), el = $("forn-limite");
     const gia = scatoleInOrdine(), tot = gia + t;
     const over = tot > MAX_SCATOLE_ORDINE;
-    el.textContent = "Pedana: " + gia + " già in ordine + " + t + " di questo ordine = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
+    el.textContent = "Pedana: " + gia + " già in ordine + " + t + " di questo ordine = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole · altezza " + altezzaPedana(tot) + " / " + ALTEZZA_MAX_CM + " cm" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
     el.style.color = over ? "#c0392b" : "";
     el.style.fontWeight = over ? "700" : "";
     aggiornaBottoneOrdine(t);
@@ -688,7 +688,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       const tot = t + altre, over = tot > MAX_SCATOLE_ORDINE;
       const el = $("forn-totale");
-      el.textContent = "Pedana: " + altre + " altri ordini + " + t + " ancora da ricevere di questo = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
+      el.textContent = "Pedana: " + altre + " altri ordini + " + t + " ancora da ricevere di questo = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole · altezza " + altezzaPedana(tot) + " / " + ALTEZZA_MAX_CM + " cm" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
       el.style.color = over ? "#c0392b" : "";
       el.style.fontWeight = over ? "700" : "";
     };
@@ -738,7 +738,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const totSc = Object.values(righe).reduce((t, r) => t + r.s, 0);
     const gia = scatoleInOrdine();
     if (gia + totSc > MAX_SCATOLE_ORDINE) {
-      alert("Ordine non emesso: " + gia + " scatole già in ordine + " + totSc + " di questo ordine = " + (gia + totSc) + ".\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (una pedana).\nTogline almeno " + (gia + totSc - MAX_SCATOLE_ORDINE) + ".");
+      alert("Ordine non emesso: " + gia + " scatole già in ordine + " + totSc + " di questo ordine = " + (gia + totSc) + ".\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (" + MAX_STRATI + " strati da " + SCATOLE_PER_STRATO + ": pedana alta max " + ALTEZZA_MAX_CM + " cm).\nTogline almeno " + (gia + totSc - MAX_SCATOLE_ORDINE) + ".");
       return;
     }
     const pezzi = Object.values(righe).reduce((t, r) => t + r.s * r.p, 0);
@@ -829,8 +829,8 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.setFontSize(11);
       doc.text("Al " + formattaData(oggiISO()) + " - " + aperti.length + " ordini in attesa di arrivo", 14, 24);
       const totScat = scatoleInOrdine();
-      doc.text("Scatole in ordine: " + totScat + " / " + MAX_SCATOLE_ORDINE + " (1 pedana)", 14, 30);
-      if (totScat > MAX_SCATOLE_ORDINE) { doc.setTextColor(192, 57, 43); doc.text("ATTENZIONE: superata la pedana di " + (totScat - MAX_SCATOLE_ORDINE) + " scatole", 110, 30); doc.setTextColor(0); }
+      doc.text("Scatole in ordine: " + totScat + " / " + MAX_SCATOLE_ORDINE + " - altezza pedana " + altezzaPedana(totScat) + " cm (max " + ALTEZZA_MAX_CM + ")", 14, 30);
+      if (totScat > MAX_SCATOLE_ORDINE) { doc.setTextColor(192, 57, 43); doc.text("ATTENZIONE: oltre il limite di " + (totScat - MAX_SCATOLE_ORDINE) + " scatole", 130, 30); doc.setTextColor(0); }
       const tot = {};
       aperti.forEach((o) => Object.entries(o.righe || {}).forEach(([id, r]) => {
         const s = scatoleMancanti(o, id), p = Number(r.p) || 1;

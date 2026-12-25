@@ -47,8 +47,14 @@ function calcolaInArrivo(ordForn) {
   return m;
 }
 
-// Una pedana = 128 scatole: limite massimo di un ordine a Monoart
-const MAX_SCATOLE_ORDINE = 128;
+// Limite della pedana: altezza totale max 180 cm. Scatole alte 11 cm, pedana (bancale) alta fino a 15 cm, 8 scatole per strato.
+// 15 strati x 11 cm + 15 cm = 180 cm -> 15 x 8 = 120 scatole al massimo.
+const ALTEZZA_MAX_CM = 180, ALTEZZA_SCATOLA_CM = 11, ALTEZZA_PEDANA_CM = 15, SCATOLE_PER_STRATO = 8;
+const MAX_STRATI = Math.floor((ALTEZZA_MAX_CM - ALTEZZA_PEDANA_CM) / ALTEZZA_SCATOLA_CM);
+const MAX_SCATOLE_ORDINE = MAX_STRATI * SCATOLE_PER_STRATO;
+function altezzaPedana(scatole) {
+  return scatole > 0 ? ALTEZZA_PEDANA_CM + Math.ceil(scatole / SCATOLE_PER_STRATO) * ALTEZZA_SCATOLA_CM : 0;
+}
 
 function statoArticolo(a, prenotati, inArrivo) {
   const q = Number(a.quantita) || 0;
@@ -149,7 +155,7 @@ async function annullaVendita(v, esistenti) {
 // giaInOrdine: scatole già ordinate e non ancora arrivate. Il limite vale sul totale (una pedana).
 async function creaOrdineForn(data, righe, note, giaInOrdine) {
   const tot = Object.values(righe).reduce((t, r) => t + (Number(r.s) || 0), 0) + (Number(giaInOrdine) || 0);
-  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Una pedana è di " + MAX_SCATOLE_ORDINE + " scatole: con questo ordine arrivi a " + tot + ".");
+  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Il limite è " + MAX_SCATOLE_ORDINE + " scatole (pedana alta max " + ALTEZZA_MAX_CM + " cm): con questo ordine arrivi a " + tot + ".");
   const FV = firebase.firestore.FieldValue;
   const ref = await db.collection("ordiniforn").add({
     data, righe, note: note || "", stato: "inviato", creatoIl: FV.serverTimestamp(), creatoDa: currentUser.uid
@@ -201,7 +207,7 @@ async function modificaOrdineForn(id, righe, note, altreScatole) {
     if ((Number(s) || 0) > 0 && (!righe[aid] || Number(righe[aid].s) < Number(s))) throw new Error("Hai già ricevuto " + s + " scatole di «" + ((d.data().righe[aid] || {}).n || "un prodotto") + "»: non puoi ordinarne meno.");
   });
   Object.entries(righe).forEach(([aid, r]) => { tot += Math.max(0, (Number(r.s) || 0) - (Number(ric[aid]) || 0)); });
-  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Una pedana è di " + MAX_SCATOLE_ORDINE + " scatole: con questa modifica arrivi a " + tot + ".");
+  if (tot > MAX_SCATOLE_ORDINE) throw new Error("Il limite è " + MAX_SCATOLE_ORDINE + " scatole (pedana alta max " + ALTEZZA_MAX_CM + " cm): con questa modifica arrivi a " + tot + ".");
   await ref.update({ righe, note: note || "" });
 }
 async function eliminaOrdineForn(id) { await db.collection("ordiniforn").doc(id).delete(); }
