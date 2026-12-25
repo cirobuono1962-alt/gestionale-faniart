@@ -1,23 +1,28 @@
 // APP: un solo DOMContentLoaded
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (id) => document.getElementById(id);
-  let articoli = [], ordini = [], vendite = [], ordForn = [];
-  let editArt = null, editOrd = null, fotoCorrente = null, fornAperto = null;
-  let bozza = {}; // scatole digitate nella scheda Monoart: { artId: "3" }
+  let articoli = [], ordini = [], vendite = [], ordForn = [], utenti = [], registro = [];
+  let fornAperto = null;
+  let quanteReg = 200, fineReg = null;
+  let editArt = null, editOrd = null, fotoCorrente = null, editUte = null;
+  let bozza = {}; // scatole da riordinare digitate: { artId: "3" }
   let unsubs = [];
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const prenotati = () => calcolaPrenotati(ordini);
   const inArrivo = () => calcolaInArrivo(ordForn);
-  const venduti = () => {
-    const m = {};
-    vendite.forEach((v) => Object.entries(v.righe || {}).forEach(([id, q]) => { m[id] = (m[id] || 0) + (Number(q) || 0); }));
-    return m;
-  };
   const nomeArt = (id) => articoli.find((a) => a.id === id)?.nome || "(prodotto eliminato)";
+  nomeProdotto = nomeArt;
   const esistenti = () => new Set(articoli.map((a) => a.id));
-  const thumb = (a) => (a && a.foto ? `<img class="thumb" src="${a.foto}" alt="" />` : '<div class="thumb vuoto">📦</div>');
+  const thumb = (a) => (a && a.foto ? `<img class="thumb" src="${esc(a.foto)}" alt="" />` : '<div class="thumb vuoto">📦</div>');
   const intPos = (v) => Math.max(0, Math.floor(Number(v) || 0));
+
+  // Giro consegne e archivio clienti (js/consegne.js)
+  const giro = creaConsegne({
+    $, esc, nomeArt, esistenti, ordini: () => ordini,
+    apriOrdine: (id) => apriOrdine(id), renderOrdini: () => renderOrdini(),
+    preparaPdf: () => preparaPdf(), esportaPdf: (d, n) => esportaPdf(d, n)
+  });
 
   // ---------- Login / password ----------
   $("form-login").addEventListener("submit", async (e) => {
@@ -37,16 +42,17 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("btn-logout").addEventListener("click", logout);
   $("btn-cambia-password").addEventListener("click", async () => {
-    const n = prompt("Nuova password (min. 6 caratteri):");
+    const n = await chiediPassword("Nuova password (minimo 6 caratteri)");
     if (!n) return;
-    try { await cambiaPassword(n); alert("Password cambiata."); } catch (err) { alert(err); }
+    try { await cambiaPassword(n); avvisa("Password cambiata."); } catch (err) { avvisa(err); }
   });
 
   // ---------- Tab ----------
-  document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((x) => x.classList.toggle("attivo", x === b));
-    document.querySelectorAll(".tab-content").forEach((t) => t.classList.toggle("attivo", t.id === "tab-" + b.dataset.tab));
-  }));
+  function apriTab(nome) {
+    document.querySelectorAll(".tab-btn").forEach((x) => x.classList.toggle("attivo", x.dataset.tab === nome));
+    document.querySelectorAll(".tab-content").forEach((t) => t.classList.toggle("attivo", t.id === "tab-" + nome));
+  }
+  document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => apriTab(b.dataset.tab)));
 
   // ---------- Magazzino ----------
   function renderMagazzino() {
@@ -55,24 +61,25 @@ document.addEventListener("DOMContentLoaded", () => {
     const st = $("select-stato-art").value;
     let pezzi = 0, nSotto = 0;
     articoli.forEach((a) => {
-      const s = statoArticolo(a, p[a.id] || 0, ia[a.id] || 0);
+      const s = statoArticolo(a, p[a.id], ia[a.id]);
       pezzi += Number(a.quantita) || 0;
       if (s.sotto || s.esaurito) nSotto++;
     });
     const l = articoli.filter((a) => {
       if (t && !((a.nome || "").toLowerCase().includes(t) || (a.codice || "").toLowerCase().includes(t))) return false;
-      const s = statoArticolo(a, p[a.id] || 0, ia[a.id] || 0);
+      const s = statoArticolo(a, p[a.id], ia[a.id]);
       if (st === "sotto" && !(s.sotto || s.esaurito)) return false;
       if (st === "esaurito" && !s.esaurito) return false;
       return true;
     });
     $("lista-articoli").innerHTML = l.length ? l.map((a) => {
-      const s = statoArticolo(a, p[a.id] || 0, ia[a.id] || 0);
+      const s = statoArticolo(a, p[a.id], ia[a.id]);
       const cls = s.esaurito ? "esaurito" : s.sotto ? "sotto" : "";
       let b = "";
       if (s.esaurito) b += '<span class="badge">Esaurito</span>';
       else if (s.sotto) b += '<span class="badge warn">Sotto scorta</span>';
-      if (ia[a.id]) b += `<span class="badge ok">In arrivo ${ia[a.id]} pz</span>`;
+      if (s.daRiordinare) b += `<span class="badge blu">Da riordinare: ${scatoleTesto(scatoleSuggerite(a, p[a.id], ia[a.id]))}</span>`;
+      else if (ia[a.id]) b += `<span class="badge blu">In arrivo: ${ia[a.id]} pz</span>`;
       const min = a.scortaMinima == null || a.scortaMinima === "" ? "" : " · min " + inScatole(a, a.scortaMinima);
       return `<div class="card ${cls}" data-id="${esc(a.id)}">${thumb(a)}
         <div class="info"><div class="titolo">${esc(a.nome)}</div>
@@ -90,7 +97,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderOrdini() {
     const st = $("select-stato-ordini").value;
     const t = $("input-ricerca-ordini").value.trim().toLowerCase();
-    let l = ordini.filter((o) => (!st || o.stato === st) && (!t || (o.cliente || "").toLowerCase().includes(t)));
+    let l = ordini.filter((o) => (!st || (st === "spedire" ? o.stato === "prenotato" && o.modalita === "spedizione" : o.stato === st)) && (!t || (o.cliente || "").toLowerCase().includes(t)));
     l.sort((a, b) => (a.dataRitiro || "").localeCompare(b.dataRitiro || ""));
     if (st === "ritirato") l.reverse();
     $("lista-ordini").innerHTML = l.length ? l.map((o) => {
@@ -98,7 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const pezzi = righe.reduce((s, [, q]) => s + Number(q), 0);
       const g = giorniA(o.dataRitiro);
       let b = "";
-      if (o.stato === "ritirato") b = `<span class="badge ok">${o.modalita === "consegna" ? "Consegnato" : "Ritirato"}</span>`;
+      if (o.stato === "ritirato") b = `<span class="badge ok">${modalitaDi(o).fatto}</span>`;
       else if (g < 0) b = '<span class="badge">In ritardo</span>';
       else if (g === 0) b = '<span class="badge warn">Oggi</span>';
       else if (g === 1) b = '<span class="badge warn">Domani</span>';
@@ -106,17 +113,17 @@ document.addEventListener("DOMContentLoaded", () => {
       return `<div class="card ${cls}" data-id="${esc(o.id)}">
         <div class="info"><div class="titolo">${esc(o.cliente)}</div>
         <div class="dettagli">${righe.map(([id, q]) => q + "× " + esc(nomeArt(id))).join(", ")}</div>
-        <div class="dettagli">${o.modalita === "consegna" ? "🚚 Consegna" : "🛍️ Ritiro"} ${formattaData(o.dataRitiro)} ${b}</div>${o.modalita === "consegna" && o.indirizzo ? `<div class="dettagli">${esc(o.indirizzo)}</div>` : ""}</div>
+        <div class="dettagli">${giro.isPuntoVendita(o) ? "🏪 Punto vendita · " : ""}${modalitaDi(o).icona} ${modalitaDi(o).nome} ${formattaData(o.dataRitiro)} ${b}</div>${o.modalita === "ritiro" ? "" : `<div class="dettagli">${esc(giro.indirizzoOrdine(o))}</div>`}${o.modalita === "spedizione" ? `<div class="dettagli">${esc(testoPallet(palletOrdine(o)))}</div>` : ""}${testoSpedizione(o) ? `<div class="dettagli">${esc(testoSpedizione(o))}</div>` : ""}</div>
         <div class="qta">${pezzi}<small>pezzi</small></div></div>`;
     }).join("") : '<div class="stato-vuoto">Nessun ordine.</div>';
     const da = ordini.filter((o) => o.stato === "prenotato");
-    const pz = Object.values(prenotati()).reduce((s, q) => s + q, 0);
-    $("riepilogo-ordini").textContent = `${da.length} ordini da evadere · ${pz} pezzi prenotati`;
+    const pz = Object.values(prenotati()).reduce((s, q) => s + q, 0), sped = da.filter((o) => o.modalita === "spedizione").length;
+    $("riepilogo-ordini").textContent = `${da.length} ordini da evadere · ${pz} pezzi prenotati${sped ? " · " + sped + " da spedire" : ""}`;
   }
   ["input-ricerca-ordini", "select-stato-ordini"].forEach((id) => $(id).addEventListener("input", renderOrdini));
   $("lista-ordini").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) apriOrdine(c.dataset.id); });
 
-  // Righe con quantità (ordini clienti e vendite)
+  // Righe con quantità (ordini clienti)
   function riga(a, disp, val) {
     const pz = perScatola(a);
     return `<div class="riga-ordine" data-id="${esc(a.id)}" data-pz="${pz}" data-disp="${disp}" data-reale="${Number(a.quantita) || 0}" data-nome="${esc((a.nome || "").toLowerCase())}">
@@ -132,20 +139,70 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   function filtraRighe(contId, testo) {
     const t = testo.trim().toLowerCase();
-    document.querySelectorAll("#" + contId + " .riga-ordine").forEach((r) => r.classList.toggle("nascosto", !!t && !r.dataset.nome.includes(t)));
+    document.querySelectorAll("#" + contId + " .riga-ordine[data-id]").forEach((r) => r.classList.toggle("nascosto", !!t && !r.dataset.nome.includes(t)));
   }
   function totaleRighe(contId, outId) {
     let tot = 0;
-    document.querySelectorAll("#" + contId + " .riga-ordine").forEach((r) => {
+    document.querySelectorAll("#" + contId + " .riga-ordine[data-id]").forEach((r) => {
       const q = qtaPezzi(r);
       tot += q;
       r.classList.toggle("eccesso", q > Number(r.dataset.disp));
       r.querySelector(".conv").textContent = r.querySelector(".unita-sel").value === "sc" && q ? "= " + q + " pz" : "";
     });
     $(outId).textContent = "Totale: " + tot + " pezzi";
+    aggiornaPallet();
   }
 
-  function aggiornaModalita() { $("campo-indirizzo").classList.toggle("nascosto", $("ord-modalita").value !== "consegna"); }
+  const palletOrdine = (o) => calcolaPallet(scatoleOrdine(o.righe, articoli), pedanaDi(o));
+  const pedanaScritta = () => { const v = Number($("ord-pedana").value); return $("ord-pedana").value !== "" && v >= 0 && v <= 60 ? v : PALLET.pedana; };
+  function scatoleScritte() {
+    let righe = editOrd?.righe;
+    const campi = [...document.querySelectorAll("#ord-righe .riga-ordine[data-id]")];
+    if (campi.length) righe = Object.fromEntries(campi.map((r) => [r.dataset.id, qtaPezzi(r)]));
+    return scatoleOrdine(righe, articoli);
+  }
+  function aggiornaPallet() {
+    const sc = scatoleScritte(), l = calcolaPallet(sc, pedanaScritta());
+    $("ord-pallet").innerHTML = !sc ? '<p class="testo-secondario">Scrivi le quantità dei prodotti: qui compare l\'altezza del collo.</p>'
+      : `<p class="testo-secondario">${scatoleTesto(sc)} · ${l.length} pallet ${PALLET.base} cm</p>` + l.map((p, i) => {
+        const ultimo = p.scatole % PALLET.perStrato;
+        return `<div class="pallet"><div>${l.length > 1 ? "<b>Pallet " + (i + 1) + "</b> · " : ""}${scatoleTesto(p.scatole)}, ${p.strati} ${p.strati === 1 ? "strato" : "strati"}${ultimo ? " (l'ultimo con " + ultimo + ")" : ""}</div><strong>${cm(p.altezza)}<small>altezza totale</small></strong></div>`;
+      }).join("");
+  }
+  $("ord-pedana").addEventListener("input", aggiornaPallet);
+
+  // Cartello da stampare: usa quello che si vede nell'ordine in questo momento
+  async function cambiaMittente(m) {
+    // La prima volta propone il punto di partenza del giro, se c'è
+    const nuovo = await chiediMittente(m || { nome: "Faniart", ...(await leggiImpostazione("giro"))?.partenza });
+    if (nuovo) await salvaMittente(nuovo, m);
+    return nuovo;
+  }
+  const erroreCartello = (e) => avvisa(e.code === "permission-denied" ? "Non riesco a leggere il mittente: l'admin deve aggiornare le regole in Firebase." : "Errore: " + e.message);
+  $("btn-cartello").addEventListener("click", async () => {
+    const v = (id) => $(id).value.trim(), b = $("btn-cartello");
+    const dati = { cliente: v("ord-cliente"), telefono: v("ord-telefono"), indirizzo: v("ord-indirizzo"), corriere: v("ord-corriere"), tracking: v("ord-tracking"), pallet: calcolaPallet(scatoleScritte(), pedanaScritta()) };
+    const manca = [[dati.cliente, "il cliente"], [dati.indirizzo, "l'indirizzo di spedizione"], [dati.pallet.length, "le quantità dei prodotti"]].filter(([x]) => !x).map(([, t]) => t);
+    if (manca.length) { avvisa("Per il cartello manca: " + manca.join(", ") + "."); return; }
+    const giorno = $("ord-data").value || oggiISO();
+    b.disabled = true;
+    try {
+      let m = await leggiImpostazione("mittente");
+      if (!m && !isAdmin()) { avvisa("Manca il mittente: l'admin deve scriverlo una volta, con \"Cambia mittente\" sotto il tasto del cartello."); return; }
+      if (!m) m = await cambiaMittente(null);
+      if (m) await esportaPdf(creaCartelli(await preparaPdf(), dati, m), "cartello-" + (testoPdf(dati.cliente).replace(/[^\wÀ-ÿ]+/g, "-").replace(/^-|-$/g, "") || "pallet") + "-" + giorno + ".pdf");
+    } catch (e) { erroreCartello(e); } finally { b.disabled = false; }
+  });
+  $("btn-mittente").addEventListener("click", async () => {
+    try { await cambiaMittente(await leggiImpostazione("mittente")); } catch (e) { erroreCartello(e); }
+  });
+  function aggiornaModalita() {
+    const m = $("ord-modalita").value;
+    $("campo-indirizzo").classList.toggle("nascosto", m === "ritiro");
+    ["campo-spedizione", "campo-pallet"].forEach((id) => $(id).classList.toggle("nascosto", m !== "spedizione"));
+    $("etichetta-indirizzo").textContent = m === "spedizione" ? "Indirizzo di spedizione" : "Indirizzo di consegna";
+    $("etichetta-data").textContent = m === "spedizione" ? "Giorno in cui parte" : "Data";
+  }
   $("ord-modalita").addEventListener("change", aggiornaModalita);
   $("ord-righe").addEventListener("input", () => totaleRighe("ord-righe", "ord-totale"));
   $("ord-righe").addEventListener("change", () => totaleRighe("ord-righe", "ord-totale"));
@@ -154,46 +211,73 @@ document.addEventListener("DOMContentLoaded", () => {
   function apriOrdine(id) {
     editOrd = id ? ordini.find((x) => x.id === id) : null;
     const o = editOrd;
-    const w = puoScrivere();
+    const w = isAdmin(); // la segreteria carica gli ordini nuovi, solo l'admin li modifica
     const ritirato = o?.stato === "ritirato";
+    const bloccato = ritirato || (o ? !w : !puoCaricareOrdini());
     const p = prenotati();
     $("modale-titolo-ordine").textContent = o ? "Ordine di " + o.cliente : "Nuovo ordine cliente";
     $("ord-cliente").value = o?.cliente || "";
     $("ord-telefono").value = o?.telefono || "";
     $("ord-data").value = o?.dataRitiro || "";
-    $("ord-modalita").value = o?.modalita || "ritiro";
+    $("ord-modalita").value = o?.modalita || "consegna";
     $("ord-indirizzo").value = o?.indirizzo || "";
+    $("ord-corriere").value = o?.corriere || "";
+    $("ord-pedana").value = pedanaDi(o);
+    $("ord-tracking").value = o?.tracking || "";
     $("ord-cerca").value = "";
     aggiornaModalita();
     $("ord-note").value = o?.note || "";
-    $("ord-righe").innerHTML = articoli.length ? articoli.map((a) => {
-      const mio = o && o.stato === "prenotato" ? Number(o.righe?.[a.id]) || 0 : 0;
-      return riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0) + mio, Number(o?.righe?.[a.id]) || 0);
-    }).join("") : '<div class="stato-vuoto">Aggiungi prima i prodotti nel Magazzino.</div>';
-    const bloccato = !w || ritirato;
+    $("campo-cerca").classList.toggle("nascosto", bloccato);
+    $("ord-righe").innerHTML = bloccato
+      ? '<h3 class="sezione">Prodotti</h3>' + Object.entries(o?.righe || {}).filter(([, q]) => q > 0).map(([id, q]) => `<div class="riga-ordine letta">${thumb(articoli.find((a) => a.id === id))}<div class="nome">${esc(nomeArt(id))}</div><b>${Number(q)} pz</b></div>`).join("")
+      : articoli.length ? articoli.map((a) => {
+        const mio = o ? Number(o.righe?.[a.id]) || 0 : 0;
+        return riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0) + mio, mio);
+      }).join("") : '<div class="stato-vuoto">Non ci sono ancora prodotti nel Magazzino.</div>';
     document.querySelectorAll("#form-ordine input, #form-ordine textarea, #form-ordine select").forEach((x) => { if (x.id !== "ord-cerca") x.disabled = bloccato; });
     $("btn-salva-ordine").classList.toggle("nascosto", bloccato);
+    $("btn-mittente").classList.toggle("nascosto", !w);
     const ex = $("ord-azioni-extra");
     ex.innerHTML = "";
-    if (o && w) {
-      const add = (txt, cls, fn) => {
-        const b = document.createElement("button");
-        b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
-        b.addEventListener("click", fn); ex.appendChild(b);
-      };
-      if (!ritirato) add(o.modalita === "consegna" ? "✅ Segna come consegnato (scala il magazzino)" : "✅ Segna come ritirato (scala il magazzino)", "btn-primario", async () => {
-        try { await cambiaStatoOrdine(o, "ritirato", esistenti()); chiudiOrdine(); } catch (e) { alert("Errore: " + e.message); }
+    const add = (txt, cls, fn) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
+      b.addEventListener("click", async () => { b.disabled = true; await fn(); b.disabled = false; }); ex.appendChild(b);
+    };
+    // Il pacco lo può segnare come spedito anche la segreteria
+    if (o?.modalita === "spedizione" && puoCaricareOrdini()) {
+      add(ritirato ? "✏️ Cambia corriere o numero di spedizione" : MODALITA.spedizione.tasto, ritirato ? "btn-secondario" : "btn-primario", async () => {
+        const sp = await chiediSpedizione($("ord-corriere").value, $("ord-tracking").value, ritirato ? "Salva" : "Segna spedito");
+        if (!sp) return;
+        try {
+          if (ritirato) await salvaSpedizione(o, sp); else await cambiaStatoOrdine(o, "ritirato", esistenti(), sp);
+          chiudiOrdine();
+        } catch (e) { avvisa("Errore: " + (e.code === "permission-denied" ? "operazione non permessa. L'ordine è già stato spedito, oppure l'admin deve aggiornare le regole in Firebase." : e.message)); }
       });
-      else add("↩️ Riporta a prenotato (rimette in magazzino)", "btn-secondario", async () => {
-        try { await cambiaStatoOrdine(o, "prenotato", esistenti()); chiudiOrdine(); } catch (e) { alert("Errore: " + e.message); }
+    }
+    if (o && w) {
+      if (!ritirato && o.modalita !== "spedizione") add(modalitaDi(o).tasto, "btn-primario", async () => {
+        try { await cambiaStatoOrdine(o, "ritirato", esistenti()); chiudiOrdine(); } catch (e) { avvisa("Errore: " + e.message); }
+      });
+      if (ritirato) add("↩️ Riporta a prenotato (rimette in magazzino)", "btn-secondario", async () => {
+        try { await cambiaStatoOrdine(o, "prenotato", esistenti()); chiudiOrdine(); } catch (e) { avvisa("Errore: " + e.message); }
       });
       add("Elimina ordine", "btn-pericolo", async () => {
         const avv = ritirato ? "\nAttenzione: è già evaso, il magazzino NON viene ripristinato." : "";
-        if (!confirm("Eliminare l'ordine di " + o.cliente + "?" + avv)) return;
-        try { await eliminaOrdine(o.id); chiudiOrdine(); } catch (e) { alert("Errore: " + e.message); }
+        if (!await chiedi("Eliminare l'ordine di " + o.cliente + "?" + avv)) return;
+        try { await eliminaOrdine(o); chiudiOrdine(); } catch (e) { avvisa("Errore: " + e.message); }
       });
     }
-    totaleRighe("ord-righe", "ord-totale");
+    giro.apriOrdine(o);
+    $("ord-storia").innerHTML = "";
+    if (o && isAdmin()) storiaDi(o.id).then((l) => {
+      if (editOrd === o && l.length) $("ord-storia").innerHTML = '<h3 class="sezione">Chi ha fatto cosa</h3>' + l.map(rigaRegistro).join("");
+    }).catch(() => {});
+    if (bloccato) {
+      $("ord-totale").textContent = "Totale: " + Object.values(o?.righe || {}).reduce((t, q) => t + (Number(q) || 0), 0) + " pezzi";
+      aggiornaPallet();
+    }
+    else totaleRighe("ord-righe", "ord-totale");
     $("modale-ordine").classList.remove("nascosto");
   }
   function chiudiOrdine() { $("modale-ordine").classList.add("nascosto"); }
@@ -203,15 +287,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("form-ordine").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!puoScrivere()) return;
+    if (editOrd ? !isAdmin() : !puoCaricareOrdini()) return;
     const righe = {};
     const eccesso = [];
     document.querySelectorAll("#ord-righe .riga-ordine").forEach((r) => {
       const q = qtaPezzi(r);
       if (q > 0) { righe[r.dataset.id] = q; if (q > Number(r.dataset.disp)) eccesso.push(nomeArt(r.dataset.id)); }
     });
-    if (!Object.keys(righe).length) { alert("Inserisci almeno un prodotto."); return; }
-    if (eccesso.length && !confirm("Disponibilità insufficiente per: " + eccesso.join(", ") + ".\nSalvare comunque?")) return;
+    if (!Object.keys(righe).length) { avvisa("Inserisci almeno un prodotto."); return; }
+    if (eccesso.length && !await chiedi("In magazzino non bastano: " + eccesso.join(", ") + ".\nSalvando l'ordine, i pezzi mancanti vanno tra i prodotti da riordinare da Monoart.", "Salva l'ordine", "Torna indietro")) return;
+    const extra = giro.datiOrdine();
+    if (!extra) return;
     const b = $("btn-salva-ordine");
     b.disabled = true;
     try {
@@ -220,69 +306,16 @@ document.addEventListener("DOMContentLoaded", () => {
         telefono: $("ord-telefono").value.trim(),
         dataRitiro: $("ord-data").value,
         modalita: $("ord-modalita").value,
-        indirizzo: $("ord-modalita").value === "consegna" ? $("ord-indirizzo").value.trim() : "",
+        indirizzo: $("ord-modalita").value === "ritiro" ? "" : $("ord-indirizzo").value.trim(),
+        corriere: $("ord-modalita").value === "spedizione" ? $("ord-corriere").value.trim() : "",
+        pedanaCm: $("ord-modalita").value === "spedizione" && pedanaScritta() !== PALLET.pedana ? pedanaScritta() : null,
+        tracking: $("ord-modalita").value === "spedizione" ? $("ord-tracking").value.trim() : "",
         note: $("ord-note").value.trim(),
+        ...extra,
         righe
       });
       chiudiOrdine();
-    } catch (err) { alert("Errore nel salvataggio: " + err.message); }
-    b.disabled = false;
-  });
-
-  // ---------- Vendite al dettaglio ----------
-  function renderVendite() {
-    const l = vendite.slice().sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50);
-    $("lista-vendite").innerHTML = l.length ? l.map((v) => {
-      const righe = Object.entries(v.righe || {}).filter(([, q]) => q > 0);
-      const pz = righe.reduce((s, [, q]) => s + Number(q), 0);
-      return `<div class="card" data-id="${esc(v.id)}"><div class="info">
-        <div class="titolo">${righe.map(([id, q]) => q + "× " + esc(nomeArt(id))).join(", ")}</div>
-        <div class="dettagli">${formattaData(v.data)}${v.note ? " · " + esc(v.note) : ""}</div></div>
-        <div class="qta">${pz}<small>pezzi</small></div></div>`;
-    }).join("") : '<div class="stato-vuoto">Nessuna vendita registrata.</div>';
-    const tot = Object.values(venduti()).reduce((s, q) => s + q, 0);
-    $("riepilogo-vendite").textContent = `${tot} pezzi venduti al dettaglio in totale · ${vendite.length} vendite`;
-  }
-  $("lista-vendite").addEventListener("click", async (e) => {
-    const c = e.target.closest(".card");
-    if (!c || !isAdmin()) return;
-    const v = vendite.find((x) => x.id === c.dataset.id);
-    if (!v || !confirm("Annullare questa vendita?\nI pezzi tornano in magazzino.")) return;
-    try { await annullaVendita(v, esistenti()); } catch (err) { alert("Errore: " + err.message); }
-  });
-  $("vend-righe").addEventListener("input", () => totaleRighe("vend-righe", "vend-totale"));
-  $("vend-righe").addEventListener("change", () => totaleRighe("vend-righe", "vend-totale"));
-  $("vend-cerca").addEventListener("input", () => filtraRighe("vend-righe", $("vend-cerca").value));
-  $("btn-nuova-vendita").addEventListener("click", () => {
-    const p = prenotati();
-    $("vend-data").value = oggiISO();
-    $("vend-note").value = "";
-    $("vend-cerca").value = "";
-    $("vend-righe").innerHTML = articoli.length ? articoli.map((a) => riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0), 0)).join("") : '<div class="stato-vuoto">Aggiungi prima i prodotti.</div>';
-    totaleRighe("vend-righe", "vend-totale");
-    $("modale-vendita").classList.remove("nascosto");
-  });
-  const chiudiVend = () => $("modale-vendita").classList.add("nascosto");
-  $("btn-annulla-vendita").addEventListener("click", chiudiVend);
-  $("modale-vendita").addEventListener("click", (e) => { if (e.target === $("modale-vendita")) chiudiVend(); });
-  $("form-vendita").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!puoScrivere()) return;
-    const righe = {};
-    const oltreDisp = [];
-    for (const r of document.querySelectorAll("#vend-righe .riga-ordine")) {
-      const q = qtaPezzi(r);
-      if (q <= 0) continue;
-      if (q > Number(r.dataset.reale)) { alert("Non puoi vendere più di quelli in magazzino: " + nomeArt(r.dataset.id) + " (" + r.dataset.reale + ")."); return; }
-      if (q > Number(r.dataset.disp)) oltreDisp.push(nomeArt(r.dataset.id));
-      righe[r.dataset.id] = q;
-    }
-    if (!Object.keys(righe).length) { alert("Inserisci almeno una quantità."); return; }
-    if (oltreDisp.length && !confirm("Stai usando pezzi già prenotati per: " + oltreDisp.join(", ") + ".\nVendere comunque?")) return;
-    const b = $("btn-salva-vendita");
-    b.disabled = true;
-    try { await registraVendita($("vend-data").value, righe, $("vend-note").value.trim()); chiudiVend(); }
-    catch (err) { alert("Errore nel salvataggio: " + err.message); }
+    } catch (err) { avvisa("Errore nel salvataggio: " + err.message); }
     b.disabled = false;
   });
 
@@ -308,16 +341,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const prev = $("art-foto-prev");
     if (fotoCorrente) { prev.src = fotoCorrente; prev.classList.remove("nascosto"); }
     else { prev.removeAttribute("src"); prev.classList.add("nascosto"); }
-    $("btn-rimuovi-foto").classList.toggle("nascosto", !fotoCorrente || !puoScrivere());
+    $("btn-rimuovi-foto").classList.toggle("nascosto", !fotoCorrente || !isAdmin());
     $("btn-scegli-foto").textContent = fotoCorrente ? "📷 Cambia foto" : "📷 Scegli foto";
-    $("btn-scegli-foto").classList.toggle("nascosto", !puoScrivere());
+    $("btn-scegli-foto").classList.toggle("nascosto", !isAdmin());
   }
   // il campo file viene ricreato ad ogni scelta, così resta sempre utilizzabile
   function collegaFoto(inp) {
     inp.addEventListener("change", async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      try { fotoCorrente = await comprimiFoto(f); mostraFoto(); } catch (err) { alert(err.message); }
+      try { fotoCorrente = await comprimiFoto(f); mostraFoto(); } catch (err) { avvisa(err.message); }
       const nuovo = inp.cloneNode();
       nuovo.value = "";
       inp.replaceWith(nuovo);
@@ -329,9 +362,10 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-rimuovi-foto").addEventListener("click", () => { fotoCorrente = null; mostraFoto(); });
 
   // scorte memorizzate in pezzi, mostrate in scatole (+ totale pezzi)
+  function scatoleTesto(sc) { return sc + (sc === 1 ? " scatola" : " scatole"); }
   function inScatole(a, pezzi) {
     const pz = perScatola(a), sc = Math.round(Number(pezzi) / pz);
-    return sc + (sc === 1 ? " scatola" : " scatole") + " (" + (sc * pz) + " pz)";
+    return scatoleTesto(sc) + " (" + (sc * pz) + " pz)";
   }
   function aggiornaTotaliArt() {
     const pz = Math.max(1, intPos($("art-perscatola").value));
@@ -346,12 +380,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function apriArticolo(id) {
     editArt = id ? articoli.find((x) => x.id === id) : null;
-    const a = editArt, w = puoScrivere();
+    const a = editArt, w = isAdmin();
     $("modale-titolo-articolo").textContent = a ? a.nome : "Nuovo prodotto";
     $("art-nome").value = a?.nome || "";
     $("art-codice").value = a?.codice || "";
     $("art-perscatola").value = a ? perScatola(a) : 0;
-    $("art-quantita").value = a ? a.quantita : 0;
+    $("art-quantita").value = Number(a?.quantita) || 0;
     const pzA = a ? perScatola(a) : 1;
     $("art-scorta").value = a && a.scortaMinima != null && a.scortaMinima !== "" ? Math.round(a.scortaMinima / pzA) : "";
     $("art-obiettivo").value = a && a.scortaObiettivo != null && a.scortaObiettivo !== "" ? Math.round(a.scortaObiettivo / pzA) : "";
@@ -367,8 +401,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const d = document.createElement("button");
       d.type = "button"; d.className = "btn btn-pericolo btn-blocco"; d.style.marginTop = "10px"; d.textContent = "Elimina prodotto";
       d.addEventListener("click", async () => {
-        if (!confirm("Eliminare «" + a.nome + "»?")) return;
-        try { await eliminaArticolo(a.id); chiudiArticolo(); } catch (e) { alert("Errore: " + e.message); }
+        if (!await chiedi("Eliminare «" + a.nome + "»?")) return;
+        try { await eliminaArticolo(a); chiudiArticolo(); } catch (e) { avvisa("Errore: " + e.message); }
       });
       ex.appendChild(d);
     }
@@ -417,11 +451,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("form-articolo").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!puoScrivere()) return;
+    if (!isAdmin()) return;
     const sc = $("art-scorta").value, ob = $("art-obiettivo").value;
     const pzS = intPos($("art-perscatola").value);
+    if (ob !== "" && intPos(ob) <= intPos(sc)) { avvisa("\"Riordina fino a\" deve essere più alto della scorta minima."); return; }
     if (pzS < 1) {
-      alert("Scrivi i pezzi per scatola: è obbligatorio (per esempio 10 per il sigaro, 9 per il pomodoro).");
+      avvisa("Scrivi i pezzi per scatola: è obbligatorio (per esempio 10 per il sigaro, 9 per il pomodoro).");
       $("art-perscatola").focus();
       return;
     }
@@ -430,7 +465,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const dop = await trovaDoppione($("art-nome").value, fotoCorrente, editArt?.id || null);
       if (dop) {
-        alert(dop.motivo === "nome"
+        avvisa(dop.motivo === "nome"
           ? "Esiste già un prodotto con questo nome: «" + dop.art.nome + "». Non posso salvarlo due volte."
           : "Questa foto è uguale a quella del prodotto «" + dop.art.nome + "». Sembra lo stesso prodotto: non lo salvo due volte.");
         b.disabled = false;
@@ -441,15 +476,15 @@ document.addEventListener("DOMContentLoaded", () => {
         nome: $("art-nome").value.trim(),
         codice: $("art-codice").value.trim(),
         perScatola: pzS,
-        quantita: intPos($("art-quantita").value),
+        quantita: Math.floor(Number($("art-quantita").value) || 0),
         scortaMinima: sc === "" ? null : intPos(sc) * pzS,
         scortaObiettivo: ob === "" ? null : intPos(ob) * pzS,
         foto: fotoCorrente || null,
         fotoImpronta: imp,
         note: $("art-note").value.trim()
-      });
+      }, editArt);
       chiudiArticolo();
-    } catch (err) { alert("Errore nel salvataggio: " + err.message); }
+    } catch (err) { avvisa("Errore nel salvataggio: " + err.message); }
     b.disabled = false;
   });
 
@@ -464,6 +499,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!nome) return;
       const pz = parseInt((c[1] || "").trim(), 10);
       const min = parseInt((c[2] || "").trim(), 10);
+      const ob = parseInt((c[5] || "").trim(), 10);
       const giac = parseInt((c[3] || "").trim(), 10);
       if (i === 0 && /^(nome|prodotto)/i.test(nome) && isNaN(pz)) return; // riga di intestazione
       if (!(pz > 0)) { out.errori.push(nome); return; }
@@ -471,7 +507,7 @@ document.addEventListener("DOMContentLoaded", () => {
         nome, codice: (c[4] || "").trim(),
         perScatola: pz,
         scortaMinima: isNaN(min) || min < 0 ? null : min * pz,
-        scortaObiettivo: null,
+        scortaObiettivo: ob > 0 ? ob * pz : null,
         quantita: isNaN(giac) || giac < 0 ? 0 : giac,
         foto: null, note: ""
       });
@@ -482,7 +518,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-annulla-import").addEventListener("click", () => $("modale-import").classList.add("nascosto"));
   $("form-import").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!puoScrivere()) return;
+    if (!isAdmin()) return;
     const nomi = new Set(articoli.map((a) => chiaveNome(a.nome)));
     const nuovi = [];
     let saltati = 0;
@@ -503,12 +539,70 @@ document.addEventListener("DOMContentLoaded", () => {
       await importaArticoli(nuovi);
       $("imp-esito").textContent = "Importati " + nuovi.length + " prodotti" + (saltati ? ", saltati " + saltati + " già presenti." : ".");
       $("imp-testo").value = "";
-    } catch (err) { alert("Errore nell'importazione: " + err.message); }
+    } catch (err) { avvisa("Errore nell'importazione: " + err.message); }
     b.disabled = false;
   });
 
-  // ---------- Monoart: da riordinare e ordini ----------
+  // ---------- Vendite al dettaglio ----------
+  function renderVendite() {
+    const l = vendite.slice().sort((a, b) => (b.data || "").localeCompare(a.data || "")).slice(0, 50);
+    $("lista-vendite").innerHTML = l.length ? l.map((v) => {
+      const righe = Object.entries(v.righe || {}).filter(([, q]) => q > 0);
+      const pz = righe.reduce((s, [, q]) => s + Number(q), 0);
+      return `<div class="card" data-id="${esc(v.id)}"><div class="info">
+        <div class="titolo">${righe.map(([id, q]) => q + "× " + esc(nomeArt(id))).join(", ")}</div>
+        <div class="dettagli">${formattaData(v.data)}${v.note ? " · " + esc(v.note) : ""}</div></div>
+        <div class="qta">${pz}<small>pezzi</small></div></div>`;
+    }).join("") : '<div class="stato-vuoto">Nessuna vendita registrata.</div>';
+    const tot = vendite.reduce((s, v) => s + Object.values(v.righe || {}).reduce((x, q) => x + (Number(q) || 0), 0), 0);
+    $("riepilogo-vendite").textContent = `${tot} pezzi venduti al dettaglio in totale · ${vendite.length} vendite`;
+  }
+  $("lista-vendite").addEventListener("click", async (e) => {
+    const c = e.target.closest(".card");
+    if (!c || !isAdmin()) return;
+    const v = vendite.find((x) => x.id === c.dataset.id);
+    if (!v || !await chiedi("Annullare questa vendita?\nI pezzi tornano in magazzino.", "Annulla la vendita", "Lascia com'è")) return;
+    try { await annullaVendita(v, esistenti()); } catch (err) { avvisa("Errore: " + err.message); }
+  });
+  $("vend-righe").addEventListener("input", () => totaleRighe("vend-righe", "vend-totale"));
+  $("vend-righe").addEventListener("change", () => totaleRighe("vend-righe", "vend-totale"));
+  $("vend-cerca").addEventListener("input", () => filtraRighe("vend-righe", $("vend-cerca").value));
+  $("fab-vendita").addEventListener("click", () => {
+    const p = prenotati();
+    $("vend-data").value = oggiISO();
+    $("vend-note").value = "";
+    $("vend-cerca").value = "";
+    $("vend-righe").innerHTML = articoli.length ? articoli.map((a) => riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0), 0)).join("") : '<div class="stato-vuoto">Aggiungi prima i prodotti.</div>';
+    totaleRighe("vend-righe", "vend-totale");
+    $("modale-vendita").classList.remove("nascosto");
+  });
+  const chiudiVend = () => $("modale-vendita").classList.add("nascosto");
+  $("btn-annulla-vendita").addEventListener("click", chiudiVend);
+  $("modale-vendita").addEventListener("click", (e) => { if (e.target === $("modale-vendita")) chiudiVend(); });
+  $("form-vendita").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!puoVendere()) return;
+    const righe = {}, oltreDisp = [];
+    for (const r of document.querySelectorAll("#vend-righe .riga-ordine")) {
+      const q = qtaPezzi(r);
+      if (q <= 0) continue;
+      if (q > Number(r.dataset.reale)) { avvisa("Non puoi vendere più di quelli in magazzino: " + nomeArt(r.dataset.id) + " (" + r.dataset.reale + ")."); return; }
+      if (q > Number(r.dataset.disp)) oltreDisp.push(nomeArt(r.dataset.id));
+      righe[r.dataset.id] = q;
+    }
+    if (!Object.keys(righe).length) { avvisa("Inserisci almeno una quantità."); return; }
+    if (oltreDisp.length && !await chiedi("Stai usando pezzi già prenotati per: " + oltreDisp.join(", ") + ".\nVendere comunque?", "Vendi comunque", "Torna indietro")) return;
+    const b = $("btn-salva-vendita");
+    b.disabled = true;
+    try { await registraVendita($("vend-data").value, righe, $("vend-note").value.trim()); chiudiVend(); }
+    catch (err) { avvisa("Errore nel salvataggio: " + err.message); }
+    b.disabled = false;
+  });
+
+  // ---------- Fornitore Monoart: da riordinare e ordini ----------
   function renderForn() {
+    $("box-riordino").classList.toggle("nascosto", !isAdmin());
+    if (!isAdmin()) return;
     const lista = $("lista-riordino");
     if (lista.contains(document.activeElement)) return; // non interrompere chi sta scrivendo
     const p = prenotati(), ia = inArrivo();
@@ -536,14 +630,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return t;
   }
   // scatole già ordinate a Monoart e non ancora arrivate
-  function scatoleInOrdine() {
-    return ordForn.filter((o) => o.stato === "inviato").reduce((s, o) => s + totaleMancanti(o), 0);
-  }
+  const scatoleInOrdine = () => ordForn.filter((o) => o.stato === "inviato").reduce((s, o) => s + totaleMancanti(o), 0);
+  const testoPedana = (gia, t, tot, e1, e2) => "Pedana: " + gia + " " + e1 + " + " + t + " " + e2 + " = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole · altezza " + altezzaPedana(tot) + " / " + PALLET.altezzaMax + " cm" + (tot > MAX_SCATOLE_ORDINE ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
   function aggiornaLimite() {
-    const t = totaleScatoleBozza(), el = $("forn-limite");
-    const gia = scatoleInOrdine(), tot = gia + t;
-    const over = tot > MAX_SCATOLE_ORDINE;
-    el.textContent = "Pedana: " + gia + " già in ordine + " + t + " di questo ordine = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole · altezza " + altezzaPedana(tot) + " / " + ALTEZZA_MAX_CM + " cm" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
+    const t = totaleScatoleBozza(), el = $("forn-limite"), gia = scatoleInOrdine(), tot = gia + t, over = tot > MAX_SCATOLE_ORDINE;
+    el.textContent = testoPedana(gia, t, tot, "già in ordine", "di questo ordine");
     el.style.color = over ? "#c0392b" : "";
     el.style.fontWeight = over ? "700" : "";
     aggiornaBottoneOrdine(t);
@@ -551,8 +642,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   // arancio = ordine da creare, verde = ordine creato (in attesa di arrivo), grigio = niente da ordinare
   function aggiornaBottoneOrdine(t) {
-    const b = $("btn-crea-ordine-forn");
-    const apertoOrd = ordForn.some((o) => o.stato === "inviato");
+    const b = $("btn-crea-ordine-forn"), apertoOrd = ordForn.some((o) => o.stato === "inviato");
     b.classList.remove("btn-accento", "btn-primario", "btn-secondario");
     if (t > 0) { b.classList.add("btn-accento"); b.textContent = "📄 Crea ordine"; }
     else if (apertoOrd) { b.classList.add("btn-primario"); b.textContent = "✅ Ordine creato"; }
@@ -586,14 +676,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   $("lista-forn").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) apriForn(c.dataset.id); });
 
-  // ---- Modale ordine Monoart ----
+  // ---- Finestra di un ordine a Monoart ----
+  function aggiungiAzione(txt, cls, fn) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
+    b.addEventListener("click", fn); $("forn-azioni").appendChild(b);
+  }
   function apriForn(id) {
-    fornAperto = ordForn.find((x) => x.id === id);
-    const of = fornAperto;
+    const of = fornAperto = ordForn.find((x) => x.id === id);
     if (!of) return;
-    const w = puoScrivere();
-    const arrivato = of.stato === "arrivato";
-    const haRic = totaleRicevute(of) > 0;
+    const w = puoRicevere(), arrivato = of.stato === "arrivato", haRic = totaleRicevute(of) > 0;
     $("forn-titolo").textContent = "Ordine a fornitore (Monoart) del " + formattaData(of.data);
     $("forn-totale").textContent = ""; $("forn-totale").style.color = ""; $("forn-totale").style.fontWeight = "";
     $("forn-righe").innerHTML = (arrivato
@@ -601,9 +693,7 @@ document.addEventListener("DOMContentLoaded", () => {
       : '<p class="testo-secondario" style="margin-bottom:8px">Scrivi le scatole arrivate <b>adesso</b> (di base quelle ancora attese). Se ne arrivano meno, l\'ordine resta aperto con il resto.</p>') +
       Object.entries(of.righe || {}).map(([artId, r]) => {
         const p = Number(r.p) || 1, ord = Number(r.s) || 0, ric = Number(of.ricevute?.[artId]) || 0, man = scatoleMancanti(of, artId);
-        const sotto = arrivato
-          ? `ordinate ${ord} · ricevute ${ric} scatole × ${p} pz`
-          : `ordinate ${ord} · già ricevute ${ric} · mancano ${man} (× ${p} pz)`;
+        const sotto = arrivato ? `ordinate ${ord} · ricevute ${ric} scatole × ${p} pz` : `ordinate ${ord} · già ricevute ${ric} · mancano ${man} (× ${p} pz)`;
         const inp = arrivato
           ? `<input type="number" class="qty-input" value="${ric}" disabled /><span class="piccolo-pz">scatole ricevute</span>`
           : `<input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${man}" ${!w ? "disabled" : ""} /><span class="piccolo-pz">scatole arrivate ora</span>`;
@@ -611,49 +701,43 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="nome">${esc(r.n || nomeArt(artId))}<small>${sotto}</small></div>
           <div style="text-align:right">${inp}</div></div>`;
       }).join("") + (of.note ? `<p class="testo-secondario">Note: ${esc(of.note)}</p>` : "");
-    const ex = $("forn-azioni");
-    ex.innerHTML = "";
-    const add = (txt, cls, fn) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
-      b.addEventListener("click", fn); ex.appendChild(b);
-    };
-    if (w && !arrivato) add("✅ Conferma arrivo (carica in magazzino)", "btn-primario", async () => {
+    $("forn-azioni").innerHTML = "";
+    if (w && !arrivato) aggiungiAzione("✅ Conferma arrivo (carica in magazzino)", "btn-primario", async () => {
       const ricevute = {};
       let pezzi = 0, scat = 0;
       document.querySelectorAll("#forn-righe .riga-ordine").forEach((r) => {
         const s = intPos(r.querySelector("input").value);
         ricevute[r.dataset.id] = s; scat += s; pezzi += s * Number(r.dataset.pz);
       });
-      if (!scat) { alert("Scrivi almeno una scatola arrivata."); return; }
-      if (!confirm("Carico in magazzino " + scat + " scatole (" + pezzi + " pezzi). Confermi?")) return;
+      if (!scat) { avvisa("Scrivi almeno una scatola arrivata."); return; }
+      if (!await chiedi("Carico in magazzino " + scat + " scatole (" + pezzi + " pezzi).", "Carica", "Annulla")) return;
       try {
         const completo = await confermaArrivo(of, ricevute, esistenti());
-        if (!completo) alert("Arrivo parziale caricato. L'ordine resta aperto con le scatole mancanti.");
         chiudiForn();
-      } catch (e) { alert("Errore: " + e.message); }
+        if (!completo) avvisa("Arrivo parziale caricato. L'ordine resta aperto con le scatole mancanti.");
+      } catch (e) { avvisa("Errore: " + e.message); }
     });
-    if (w && !arrivato && haRic && totaleMancanti(of) > 0) add("🔒 Chiudi ordine: il resto non arriva", "btn-secondario", async () => {
-      if (!confirm("Chiudo l'ordine? Le " + totaleMancanti(of) + " scatole mancanti non saranno più attese.")) return;
-      try { await chiudiOrdineForn(of); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
+    if (w && !arrivato && haRic && totaleMancanti(of) > 0) aggiungiAzione("🔒 Chiudi ordine: il resto non arriva", "btn-secondario", async () => {
+      if (!await chiedi("Chiudo l'ordine? Le " + totaleMancanti(of) + " scatole mancanti non saranno più attese.", "Chiudi l'ordine", "Annulla")) return;
+      try { await chiudiOrdineForn(of); chiudiForn(); } catch (e) { avvisa("Errore: " + e.message); }
     });
-    if (w && !arrivato) add("✏️ Modifica ordine", "btn-secondario", () => apriModificaForn(of));
-    if (w && (arrivato || haRic)) add("↩️ Annulla arrivi (toglie dal magazzino)", "btn-secondario", async () => {
-      if (!confirm("Annullare gli arrivi? I pezzi caricati vengono tolti dal magazzino e l'ordine torna completamente in arrivo.")) return;
-      try { await annullaArrivo(of, esistenti()); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
+    if (isAdmin() && !arrivato) aggiungiAzione("✏️ Modifica ordine", "btn-secondario", () => apriModificaForn(of));
+    if (isAdmin() && (arrivato || haRic)) aggiungiAzione("↩️ Annulla arrivi (toglie dal magazzino)", "btn-secondario", async () => {
+      if (!await chiedi("Annullare gli arrivi? I pezzi caricati vengono tolti dal magazzino e l'ordine torna completamente in arrivo.", "Annulla gli arrivi", "Lascia com'è")) return;
+      try { await annullaArrivo(of, esistenti()); chiudiForn(); } catch (e) { avvisa("Errore: " + e.message); }
     });
-    add("📄 Scarica PDF dell'ordine", "btn-secondario", async () => {
-      try { await pdfOrdineForn(of); } catch (e) { alert("Impossibile creare il PDF: " + e.message); }
+    aggiungiAzione("📄 Scarica PDF dell'ordine", "btn-secondario", async () => {
+      try { await pdfOrdineForn(of); } catch (e) { avvisa("Impossibile creare il PDF: " + e.message); }
     });
-    if (isAdmin()) add("Elimina ordine", "btn-pericolo", async () => {
+    if (isAdmin()) aggiungiAzione("Elimina ordine", "btn-pericolo", async () => {
       const avv = arrivato || haRic ? "\nAttenzione: ha già merce ricevuta, il magazzino NON viene ripristinato." : "";
-      if (!confirm("Eliminare questo ordine a fornitore?" + avv)) return;
-      try { await eliminaOrdineForn(of.id); chiudiForn(); } catch (e) { alert("Errore: " + e.message); }
+      if (!await chiedi("Eliminare questo ordine a fornitore?" + avv, "Elimina", "Annulla")) return;
+      try { await eliminaOrdineForn(of); chiudiForn(); } catch (e) { avvisa("Errore: " + e.message); }
     });
     $("modale-forn").classList.remove("nascosto");
   }
 
-  // ---- Modifica di un ordine a fornitore non ancora arrivato ----
+  // ---- Modifica di un ordine a Monoart non ancora arrivato ----
   let ricevuteMod = {};
   const ricevuteDi = (id) => Number(ricevuteMod[id]) || 0;
   function rigaModForn(artId, r) {
@@ -686,80 +770,171 @@ document.addEventListener("DOMContentLoaded", () => {
         t += Math.max(0, s - ricevuteDi(r.dataset.id));
         r.querySelector(".pz-tot").textContent = s * Number(r.dataset.p);
       });
-      const tot = t + altre, over = tot > MAX_SCATOLE_ORDINE;
-      const el = $("forn-totale");
-      el.textContent = "Pedana: " + altre + " altri ordini + " + t + " ancora da ricevere di questo = " + tot + " / " + MAX_SCATOLE_ORDINE + " scatole · altezza " + altezzaPedana(tot) + " / " + ALTEZZA_MAX_CM + " cm" + (over ? " - TROPPE: togline " + (tot - MAX_SCATOLE_ORDINE) : "");
-      el.style.color = over ? "#c0392b" : "";
-      el.style.fontWeight = over ? "700" : "";
+      const tot = t + altre, el = $("forn-totale");
+      el.textContent = testoPedana(altre, t, tot, "altri ordini", "ancora da ricevere di questo");
+      el.style.color = tot > MAX_SCATOLE_ORDINE ? "#c0392b" : "";
+      el.style.fontWeight = tot > MAX_SCATOLE_ORDINE ? "700" : "";
     };
     righeEl.addEventListener("input", conta);
     sel.addEventListener("change", () => {
       const a = articoli.find((x) => x.id === sel.value);
       if (!a) return;
-      sel.insertAdjacentHTML("beforebegin", "");
       const tmp = document.createElement("div");
       tmp.innerHTML = rigaModForn(a.id, { s: 1, p: perScatola(a), n: a.nome, c: a.codice || "" });
       righeEl.insertBefore(tmp.firstElementChild, sel.closest(".campo"));
       riempi(); conta();
     });
     conta();
-    const ex = $("forn-azioni");
-    ex.innerHTML = "";
-    const add = (txt, cls, fn) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "btn btn-blocco " + cls; b.style.marginTop = "10px"; b.textContent = txt;
-      b.addEventListener("click", fn); ex.appendChild(b);
-    };
-    add("💾 Salva modifiche", "btn-primario", async () => {
+    $("forn-azioni").innerHTML = "";
+    aggiungiAzione("💾 Salva modifiche", "btn-primario", async () => {
       const righe = {};
       righeEl.querySelectorAll(".riga-ordine").forEach((r) => {
         const s = intPos(r.querySelector("input").value);
         if (s > 0) righe[r.dataset.id] = { s, p: Number(r.dataset.p) || 1, n: r.dataset.n, c: r.dataset.c };
       });
-      if (!Object.keys(righe).length) { alert("L'ordine deve avere almeno un prodotto. Per cancellarlo usa Elimina ordine."); return; }
+      if (!Object.keys(righe).length) { avvisa("L'ordine deve avere almeno un prodotto. Per cancellarlo usa Elimina ordine."); return; }
       try { await modificaOrdineForn(of.id, righe, $("forn-note-mod").value.trim(), altre); chiudiForn(); }
-      catch (e) { alert(e.message); }
+      catch (e) { avvisa(e.message); }
     });
-    add("Annulla", "btn-secondario", () => apriForn(of.id));
+    aggiungiAzione("Annulla", "btn-secondario", () => apriForn(of.id));
   }
   function chiudiForn() { $("modale-forn").classList.add("nascosto"); fornAperto = null; }
   $("btn-chiudi-forn").addEventListener("click", chiudiForn);
   $("modale-forn").addEventListener("click", (e) => { if (e.target === $("modale-forn")) chiudiForn(); });
 
   $("btn-crea-ordine-forn").addEventListener("click", async () => {
-    if (!puoScrivere()) return;
+    if (!isAdmin()) return;
     const righe = {};
     document.querySelectorAll("#lista-riordino .riga-ordine").forEach((r) => {
-      const s = intPos(r.querySelector("input").value);
-      const a = articoli.find((x) => x.id === r.dataset.id);
+      const s = intPos(r.querySelector("input").value), a = articoli.find((x) => x.id === r.dataset.id);
       if (s > 0 && a) righe[a.id] = { s, p: perScatola(a), n: a.nome, c: a.codice || "" };
     });
-    if (!Object.keys(righe).length) { alert("Scrivi almeno una scatola da ordinare."); return; }
-    const totSc = Object.values(righe).reduce((t, r) => t + r.s, 0);
-    const gia = scatoleInOrdine();
+    if (!Object.keys(righe).length) { avvisa("Scrivi almeno una scatola da ordinare."); return; }
+    const totSc = Object.values(righe).reduce((t, r) => t + r.s, 0), gia = scatoleInOrdine();
     if (gia + totSc > MAX_SCATOLE_ORDINE) {
-      alert("Ordine non emesso: " + gia + " scatole già in ordine + " + totSc + " di questo ordine = " + (gia + totSc) + ".\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (" + MAX_STRATI + " strati da " + SCATOLE_PER_STRATO + ": pedana alta max " + ALTEZZA_MAX_CM + " cm).\nTogline almeno " + (gia + totSc - MAX_SCATOLE_ORDINE) + ".");
+      avvisa("Ordine non emesso: " + gia + " scatole già in ordine + " + totSc + " di questo ordine = " + (gia + totSc) + ".\nIl massimo è " + MAX_SCATOLE_ORDINE + " scatole (" + MAX_STRATI + " strati da " + PALLET.perStrato + ": pedana alta max " + PALLET.altezzaMax + " cm).\nTogline almeno " + (gia + totSc - MAX_SCATOLE_ORDINE) + ".");
       return;
     }
     const pezzi = Object.values(righe).reduce((t, r) => t + r.s * r.p, 0);
-    if (!confirm("Creo l'ordine a fornitore (Monoart): " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?")) return;
+    if (!await chiedi("Creo l'ordine a fornitore (Monoart): " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?", "Crea ordine", "Annulla")) return;
     const b = $("btn-crea-ordine-forn");
     b.disabled = true;
-    const ordine = { data: oggiISO(), righe, note: $("forn-note").value.trim() };
     try {
-      await creaOrdineForn(ordine.data, righe, ordine.note, gia);
+      await creaOrdineForn(oggiISO(), righe, $("forn-note").value.trim(), gia);
       bozza = {};
       $("forn-note").value = "";
-    } catch (err) { alert("Errore nel salvataggio dell'ordine: " + err.message); b.disabled = false; return; }
+    } catch (err) { avvisa("Errore nel salvataggio dell'ordine: " + err.message); b.disabled = false; return; }
     b.disabled = false;
     renderForn();
+  });
+
+  // ---------- Utenti (solo admin) ----------
+  function renderUtenti() {
+    $("lista-utenti").innerHTML = utenti.map((u) => `<div class="card ${u.attivo === false ? "esaurito" : ""}" data-id="${esc(u.id)}"><div class="info">
+      <div class="titolo">${esc(u.nome || u.email)}</div><div class="dettagli">${esc(u.email || "")}</div></div>
+      <div><span class="badge ${u.attivo === false ? "" : "blu"}">${u.attivo === false ? "Bloccato" : esc(RUOLI[u.ruolo] || u.ruolo)}</span></div></div>`).join("");
+  }
+  $("lista-utenti").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) apriUtente(c.dataset.id); });
+  $("btn-nuovo-utente").addEventListener("click", () => apriUtente(null));
+  const chiudiUtente = () => $("modale-utente").classList.add("nascosto");
+  $("btn-annulla-utente").addEventListener("click", chiudiUtente);
+  function apriUtente(id) {
+    const u = editUte = id ? utenti.find((x) => x.id === id) : null, io = u?.id === currentUser.uid;
+    $("titolo-utente").textContent = u ? u.nome || u.email : "Nuovo operatore";
+    $("ute-nome").value = u?.nome || "";
+    $("ute-email").value = u?.email || "";
+    $("ute-email").disabled = !!u;
+    $("ute-password").value = "";
+    $("ute-password").required = !u;
+    $("campo-ute-password").classList.toggle("nascosto", !!u);
+    $("ute-ruolo").value = u?.ruolo || "segreteria";
+    $("ute-ruolo").disabled = io; // un admin non può togliersi l'accesso da solo
+    const ex = $("ute-extra");
+    ex.innerHTML = "";
+    if (u && !io) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-blocco " + (u.attivo === false ? "btn-primario" : "btn-pericolo"); b.style.marginTop = "10px";
+      b.textContent = u.attivo === false ? "Riattiva l'accesso" : "Blocca l'accesso";
+      b.addEventListener("click", async () => {
+        try { await modificaOperatore(u, { attivo: u.attivo === false }); chiudiUtente(); } catch (e) { avvisa("Errore: " + e.message); }
+      });
+      ex.appendChild(b);
+    }
+    $("modale-utente").classList.remove("nascosto");
+  }
+  $("form-utente").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const b = $("btn-salva-utente"), nome = $("ute-nome").value.trim(), ruolo = $("ute-ruolo").value;
+    b.disabled = true;
+    try {
+      if (editUte) await modificaOperatore(editUte, { nome, ruolo });
+      else await creaOperatore({ nome, ruolo, email: $("ute-email").value.trim().toLowerCase(), password: $("ute-password").value });
+      chiudiUtente();
+    } catch (err) { avvisa("Errore: " + err.message); }
+    b.disabled = false;
+  });
+
+  // ---------- Registro attività (solo admin) ----------
+  const nomeUtente = (r) => utenti.find((u) => u.id === r.uid)?.nome || r.nome || "(sconosciuto)";
+  function rigaRegistro(r) {
+    const t = r.quando?.toMillis ? new Date(r.quando.toMillis()) : null; // null finché il server non risponde
+    const ora = t ? t.toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "adesso";
+    return `<div class="riga-registro"><div><b>${esc(r.azione)}</b><span>${esc(nomeUtente(r))} · ${esc(RUOLI[r.ruolo] || r.ruolo)}</span></div>
+      <p>${esc(r.testo)}</p><time>${esc(ora)}</time></div>`;
+  }
+  function renderRegistro() {
+    const sel = $("reg-chi"), scelto = sel.value, tipo = $("reg-tipo").value, giorno = $("reg-giorno").value;
+    const chi = new Map(utenti.map((u) => [u.id, u.nome || u.email]));
+    registro.forEach((r) => { if (!chi.has(r.uid)) chi.set(r.uid, r.nome); });
+    sel.innerHTML = '<option value="">Tutti gli operatori</option>' + [...chi].map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
+    sel.value = chi.has(scelto) ? scelto : "";
+    const l = registro.filter((r) => (!sel.value || r.uid === sel.value) && (!tipo || r.tipo === tipo));
+    const altre = !giorno && registro.length >= quanteReg;
+    $("riepilogo-registro").textContent = l.length + (l.length === 1 ? " operazione" : " operazioni") + (altre ? " tra le ultime " + registro.length + ". Per un giorno preciso scegli la data." : "");
+    $("lista-registro").innerHTML = l.length ? l.map(rigaRegistro).join("") : '<div class="stato-vuoto">Nessuna operazione.</div>';
+    $("btn-reg-altre").classList.toggle("nascosto", !altre);
+  }
+  function apriRegistro() {
+    if (fineReg) fineReg();
+    fineReg = ascoltaRegistro($("reg-giorno").value, quanteReg, (l, e) => {
+      if (e) { $("lista-registro").innerHTML = '<div class="stato-vuoto">Errore: ' + esc(e.message) + "</div>"; return; }
+      registro = l; renderRegistro();
+    });
+  }
+  $("reg-giorno").addEventListener("change", apriRegistro);
+  ["reg-chi", "reg-tipo"].forEach((id) => $(id).addEventListener("change", renderRegistro));
+  $("btn-reg-altre").addEventListener("click", () => { quanteReg += 200; apriRegistro(); });
+
+  // ---------- Copia di sicurezza (solo admin) ----------
+  function mostraUltimaCopia(d) {
+    const g = d?.quando?.toMillis ? Math.floor((Date.now() - d.quando.toMillis()) / 86400000) : null, el = $("copia-stato");
+    el.textContent = !d ? "Nessuna copia scaricata finora." : g === null ? "" : "Ultima copia: " + new Date(d.quando.toMillis()).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) + (g > 7 ? " (" + g + " giorni fa: è ora di farne un'altra)" : "") + ".";
+    el.style.color = !d || g > 7 ? "var(--errore)" : "";
+  }
+  $("btn-copia-dati").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    if (MODALITA_PROVA && window.self !== window.top) { avvisa("In questa anteprima i file non si possono scaricare. Nell'app vera il tasto funziona."); return; }
+    const b = $("btn-copia-dati");
+    b.disabled = true; b.textContent = "Preparo la copia...";
+    try {
+      if (!window.XLSX) await conRetry("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");
+      if (!window.JSZip) await conRetry("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+      const c = await creaCopiaDati(), url = URL.createObjectURL(c.blob), a = document.createElement("a");
+      a.href = url; a.download = "copia-faniart-" + oggiISO() + ".zip";
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const testo = c.prodotti + " prodotti, " + c.ordini + " ordini, " + c.clienti + " clienti, " + c.operazioni + " righe di registro";
+      await segnaCopia(testo).catch(() => {});
+      avvisa("Copia scaricata: " + testo + ".\nLa trovi nella cartella Download. Contiene dati dei clienti: conservala in un posto sicuro, meglio se anche su una chiavetta.");
+    } catch (err) { avvisa("Copia non riuscita: " + err.message); }
+    b.disabled = false; b.textContent = "💾 Scarica una copia dei dati";
   });
 
   // ---------- PDF ----------
   function caricaScript(src) {
     return new Promise((res, rej) => {
       const s = document.createElement("script");
-      s.src = src; s.onload = res; s.onerror = () => rej(new Error("Caricamento libreria PDF fallito (controlla la connessione)"));
+      s.src = src; s.onload = res; s.onerror = () => rej(new Error("Caricamento fallito (controlla la connessione)"));
       document.head.appendChild(s);
     });
   }
@@ -772,6 +947,17 @@ document.addEventListener("DOMContentLoaded", () => {
     return window.jspdf.jsPDF;
   }
   async function esportaPdf(doc, nome) {
+    if (MODALITA_PROVA && window.self !== window.top) { avvisa("Il PDF è pronto, ma in questa anteprima i file non si possono scaricare. Nell'app installata si apre normalmente."); return; }
+    // Sul computer il PDF si apre in una scheda con la finestra di stampa; su telefono e tablet si condivide
+    if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      doc.setProperties({ title: nome });
+      doc.autoPrint();
+      const url = URL.createObjectURL(doc.output("blob"));
+      if (window.open(url)) return;
+      // Chrome ha bloccato la scheda: con un clic diretto la lascia aprire
+      if (await chiedi("Il PDF è pronto.", "🖨️ Apri e stampa") && !window.open(url)) doc.save(nome);
+      return;
+    }
     const blob = doc.output("blob");
     const file = new File([blob], nome, { type: "application/pdf" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -818,7 +1004,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("btn-pdf-riepilogo-forn").addEventListener("click", async () => {
     const aperti = ordForn.filter((o) => o.stato === "inviato").sort((x, y) => (x.data || "").localeCompare(y.data || ""));
-    if (!aperti.length) { alert("Non c'è nulla in ordine al fornitore."); return; }
+    if (!aperti.length) { avvisa("Non c'è nulla in ordine al fornitore."); return; }
     const b = $("btn-pdf-riepilogo-forn");
     b.disabled = true;
     try {
@@ -829,7 +1015,7 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.setFontSize(11);
       doc.text("Al " + formattaData(oggiISO()) + " - " + aperti.length + " ordini in attesa di arrivo", 14, 24);
       const totScat = scatoleInOrdine();
-      doc.text("Scatole in ordine: " + totScat + " / " + MAX_SCATOLE_ORDINE + " - altezza pedana " + altezzaPedana(totScat) + " cm (max " + ALTEZZA_MAX_CM + ")", 14, 30);
+      doc.text("Scatole in ordine: " + totScat + " / " + MAX_SCATOLE_ORDINE + " - altezza pedana " + altezzaPedana(totScat) + " cm (max " + PALLET.altezzaMax + ")", 14, 30);
       if (totScat > MAX_SCATOLE_ORDINE) { doc.setTextColor(192, 57, 43); doc.text("ATTENZIONE: oltre il limite di " + (totScat - MAX_SCATOLE_ORDINE) + " scatole", 130, 30); doc.setTextColor(0); }
       const tot = {};
       aperti.forEach((o) => Object.entries(o.righe || {}).forEach(([id, r]) => {
@@ -876,13 +1062,13 @@ document.addEventListener("DOMContentLoaded", () => {
         didParseCell: testaDx([2, 3])
       });
       await esportaPdf(doc, "riepilogo-in-ordine-monoart-" + oggiISO() + ".pdf");
-    } catch (err) { alert("Impossibile creare il PDF: " + err.message); }
+    } catch (err) { avvisa("Impossibile creare il PDF: " + err.message); }
     b.disabled = false;
   });
 
   $("btn-pdf-ordini").addEventListener("click", async () => {
     const l = ordini.filter((o) => o.stato === "prenotato").sort((a, b) => (a.dataRitiro || "").localeCompare(b.dataRitiro || ""));
-    if (!l.length) { alert("Nessun ordine da evadere."); return; }
+    if (!l.length) { avvisa("Nessun ordine da evadere."); return; }
     const b = $("btn-pdf-ordini");
     b.disabled = true;
     try {
@@ -897,9 +1083,8 @@ document.addEventListener("DOMContentLoaded", () => {
         let pz = 0;
         righe.forEach(([id, q]) => { pz += Number(q); totProd[id] = (totProd[id] || 0) + Number(q); });
         totPezzi += pz;
-        const cons = o.modalita === "consegna";
-        const dettagli = [cons ? o.indirizzo : "", o.note].filter(Boolean).join("\n");
-        return [formattaData(o.dataRitiro), cons ? "Consegna" : "Ritiro", o.cliente, o.telefono || "", dettagli, righe.map(([id, q]) => q + " x " + nomeArt(id)).join("\n"), pz, ""];
+        const dettagli = [o.modalita === "ritiro" ? "" : giro.indirizzoOrdine(o), o.modalita === "spedizione" ? testoPallet(palletOrdine(o)) : "", testoSpedizione(o), o.note].filter(Boolean).join("\n");
+        return [formattaData(o.dataRitiro), modalitaDi(o).nome, o.cliente, o.telefono || "", dettagli, righe.map(([id, q]) => q + " x " + nomeArt(id)).join("\n"), pz, ""];
       });
       doc.autoTable({
         startY: 22,
@@ -923,25 +1108,25 @@ document.addEventListener("DOMContentLoaded", () => {
         didParseCell: testaDx([1])
       });
       await esportaPdf(doc, "ordini-" + oggiISO() + ".pdf");
-    } catch (err) { alert("Impossibile creare il PDF: " + err.message); }
+    } catch (err) { avvisa("Impossibile creare il PDF: " + err.message); }
     b.disabled = false;
   });
 
   $("btn-pdf-magazzino").addEventListener("click", async () => {
-    if (!articoli.length) { alert("Nessun prodotto in magazzino."); return; }
+    if (!articoli.length) { avvisa("Nessun prodotto in magazzino."); return; }
     const b = $("btn-pdf-magazzino");
     b.disabled = true;
     try {
       const JsPDF = await preparaPdf();
       const doc = new JsPDF();
       doc.setFontSize(16);
-      doc.text("Magazzino monoporzioni - " + formattaData(oggiISO()), 14, 15);
+      doc.text("Magazzino Faniart - " + formattaData(oggiISO()), 14, 15);
       const p = prenotati(), ia = inArrivo();
       let tR = 0, tP = 0, tD = 0, tA = 0;
       const rosse = new Set();
       const body = articoli.map((a, i) => {
-        const reale = Number(a.quantita) || 0, pren = p[a.id] || 0, arr = ia[a.id] || 0;
-        const s = statoArticolo(a, pren, arr);
+        const reale = Number(a.quantita) || 0, pren = p[a.id] || 0;
+        const s = statoArticolo(a, pren, ia[a.id]), arr = s.daRiordinare ? scatoleSuggerite(a, pren, ia[a.id]) : 0;
         if (s.sotto || s.esaurito) rosse.add(i);
         tR += reale; tP += pren; tD += reale - pren; tA += arr;
         return [i + 1, a.nome, a.codice || "", reale, pren, reale - pren, a.scortaMinima == null || a.scortaMinima === "" ? "" : Math.round(a.scortaMinima / perScatola(a)), arr];
@@ -949,7 +1134,7 @@ document.addEventListener("DOMContentLoaded", () => {
       body.push(["", "TOTALE (" + articoli.length + " prodotti)", "", tR, tP, tD, "", tA]);
       doc.autoTable({
         startY: 22,
-        head: [["N.", "Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min. (scat.)", "In arrivo"]],
+        head: [["N.", "Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min. (scat.)", "Da riordinare (scat.)"]],
         body,
         styles: { fontSize: 9 },
         headStyles: { fillColor: [31, 111, 92] },
@@ -963,30 +1148,53 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.setFontSize(9);
       doc.text("In rosso: prodotti sotto la scorta minima.", 14, doc.lastAutoTable.finalY + 8);
       await esportaPdf(doc, "magazzino-" + oggiISO() + ".pdf");
-    } catch (err) { alert("Impossibile creare il PDF: " + err.message); }
+    } catch (err) { avvisa("Impossibile creare il PDF: " + err.message); }
     b.disabled = false;
   });
 
   // ---------- Render complessivo e autenticazione ----------
-  function renderTutto() { renderMagazzino(); renderOrdini(); renderVendite(); renderForn(); renderListaForn(); }
+  function renderTutto() { giro.aggiornaOrdini(); renderMagazzino(); renderOrdini(); renderVendite(); renderForn(); renderListaForn(); }
+
+  if (MODALITA_PROVA) {
+    $("barra-prova").classList.remove("nascosto");
+    $("barra-prova").addEventListener("click", (e) => { const b = e.target.closest("[data-ruolo]"); if (b) auth.entra(b.dataset.ruolo); });
+  }
 
   onAuthChange((user, errMsg) => {
     unsubs.forEach((u) => u()); unsubs = [];
+    articoli = []; ordini = []; vendite = []; ordForn = []; utenti = []; registro = []; bozza = {};
+    document.querySelectorAll(".overlay").forEach((o) => (o.classList.contains("dialogo") ? o.remove() : o.classList.add("nascosto")));
     if (!user) {
       $("vista-app").classList.add("nascosto");
       $("vista-login").classList.remove("nascosto");
       if (errMsg) $("login-errore").textContent = errMsg;
       return;
     }
+    const ruolo = currentUserData.ruolo, nome = currentUserData.nome || user.email;
+    $("login-errore").textContent = "";
+    $("login-password").value = "";
     $("vista-login").classList.add("nascosto");
     $("vista-app").classList.remove("nascosto");
-    $("nome-utente").textContent = currentUserData.nome || user.email;
-    const w = puoScrivere();
-    ["fab-ordine", "btn-nuovo-articolo", "btn-importa", "btn-nuova-vendita", "btn-crea-ordine-forn"].forEach((id) => $(id).classList.toggle("nascosto", !w));
+    $("nome-utente").textContent = nome === RUOLI[ruolo] ? nome : nome + " · " + RUOLI[ruolo];
+    document.querySelectorAll("#barra-prova [data-ruolo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.ruolo === ruolo));
+    // Ogni ruolo vede solo le sue schede
+    const mie = [...document.querySelectorAll(".tab-btn")].filter((b) => {
+      const si = b.dataset.ruoli.split(" ").includes(ruolo);
+      b.classList.toggle("nascosto", !si);
+      return si;
+    });
+    $("tab-bar").classList.toggle("nascosto", mie.length < 2);
+    apriTab(mie[0].dataset.tab);
     const err = (box) => (e) => { $(box).innerHTML = '<div class="stato-vuoto">Errore: ' + esc(e.message) + "</div>"; };
-    unsubs.push(ascolta("articoli", "nome", (l, e) => { if (e) return err("lista-articoli")(e); articoli = l; renderTutto(); }));
-    unsubs.push(ascolta("ordini", "dataRitiro", (l, e) => { if (e) return err("lista-ordini")(e); ordini = l; renderTutto(); }));
-    unsubs.push(ascolta("vendite", "data", (l, e) => { if (e) return err("lista-vendite")(e); vendite = l; renderTutto(); }));
-    unsubs.push(ascolta("ordiniforn", "data", (l, e) => { if (e) return err("lista-forn")(e); ordForn = l; renderTutto(); }));
+    renderTutto();
+    unsubs.push(...giro.avvia());
+    const boxErr = ruolo === "magazzino" ? "lista-forn" : ruolo === "autista" ? "lista-giro" : "lista-articoli";
+    unsubs.push(ascolta("articoli", "nome", (l, e) => { if (e) return err(boxErr)(e); articoli = l; renderTutto(); }));
+    unsubs.push(ascoltaOrdini((l, e) => { if (e) return err(ruolo === "autista" ? "lista-giro" : ruolo === "magazzino" ? "lista-forn" : "lista-ordini")(e); ordini = l; renderTutto(); }));
+    if (puoVendere()) unsubs.push(ascolta("vendite", "data", (l, e) => { if (e) return err("lista-vendite")(e); vendite = l; renderTutto(); }));
+    if (puoRicevere()) unsubs.push(ascolta("ordiniforn", "data", (l, e) => { if (e) return err("lista-forn")(e); ordForn = l; renderTutto(); }));
+    if (isAdmin()) unsubs.push(ascolta("utenti", "nome", (l, e) => { if (e) return err("lista-utenti")(e); utenti = l; renderUtenti(); renderRegistro(); }));
+    if (isAdmin()) unsubs.push(ascoltaDoc("impostazioni", "copia", (d, e) => { if (!e) mostraUltimaCopia(d); }));
+    if (isAdmin()) { $("reg-giorno").value = $("reg-chi").value = $("reg-tipo").value = ""; quanteReg = 200; apriRegistro(); unsubs.push(() => { fineReg?.(); fineReg = null; }); }
   });
 });

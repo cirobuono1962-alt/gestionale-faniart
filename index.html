@@ -3,17 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Monoporzioni</title>
+  <title>Faniart</title>
   <meta name="theme-color" content="#1f6f5c" />
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=10" />
 </head>
 <body>
+  <div id="barra-prova" class="nascosto">
+    <span>Prova con dati inventati. Entra come:</span>
+    <div><button data-ruolo="admin">Admin</button><button data-ruolo="segreteria">Segreteria</button><button data-ruolo="magazzino">Magazzino</button><button data-ruolo="autista">Autista</button></div>
+  </div>
 
   <div id="vista-login">
     <div class="login-box">
-      <h2>🍰 Monoporzioni</h2>
+      <h2>🍰 Faniart</h2>
       <form id="form-login">
         <div class="campo">
           <label for="login-email">Email</label>
@@ -33,7 +37,7 @@
 
   <div id="vista-app" class="nascosto">
     <header class="app-header">
-      <h1>🍰 Monoporzioni</h1>
+      <h1>🍰 Faniart</h1>
       <div class="utente-info">
         <span id="nome-utente"></span>
         <button id="btn-cambia-password" class="btn btn-secondario btn-piccolo">🔑</button>
@@ -41,20 +45,25 @@
       </div>
     </header>
 
-    <div class="tab-bar">
-      <button class="tab-btn attivo" data-tab="ordini"><span class="ico">📋</span><span>Ordini clienti</span></button>
-      <button class="tab-btn" data-tab="magazzino"><span class="ico">📦</span><span>Magazzino</span></button>
-      <button class="tab-btn" data-tab="vendite"><span class="ico">🛒</span><span>Vendite al dettaglio</span></button>
-      <button class="tab-btn" data-tab="forn"><span class="ico">🚚</span><span>Fornitore</span></button>
+    <div class="tab-bar" id="tab-bar">
+      <button class="tab-btn" data-tab="ordini" data-ruoli="admin segreteria"><span class="ico">📋</span><span>Ordini clienti</span></button>
+      <button class="tab-btn" data-tab="vendite" data-ruoli="admin segreteria"><span class="ico">🛒</span><span>Vendite al dettaglio</span></button>
+      <button class="tab-btn" data-tab="magazzino" data-ruoli="admin"><span class="ico">📦</span><span>Magazzino</span></button>
+      <button class="tab-btn" data-tab="forn" data-ruoli="admin magazzino"><span class="ico">🏭</span><span>Fornitore</span></button>
+      <button class="tab-btn" data-tab="giro" data-ruoli="admin autista"><span class="ico">🚚</span><span>Consegne</span></button>
+      <button class="tab-btn" data-tab="clienti" data-ruoli="admin"><span class="ico">👥</span><span>Clienti</span></button>
+      <button class="tab-btn" data-tab="utenti" data-ruoli="admin"><span class="ico">🔐</span><span>Operatori</span></button>
+      <button class="tab-btn" data-tab="registro" data-ruoli="admin"><span class="ico">🕘</span><span>Registro</span></button>
     </div>
 
     <!-- ORDINI CLIENTI -->
-    <div id="tab-ordini" class="tab-content attivo">
+    <div id="tab-ordini" class="tab-content">
       <div class="container">
         <div class="toolbar">
           <input type="text" id="input-ricerca-ordini" placeholder="Cerca cliente..." />
           <select id="select-stato-ordini">
             <option value="prenotato">Da evadere</option>
+            <option value="spedire">Da spedire</option>
             <option value="ritirato">Evasi</option>
             <option value="">Tutti</option>
           </select>
@@ -66,7 +75,48 @@
         <div id="riepilogo-ordini" class="riepilogo"></div>
         <div id="lista-ordini" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
       </div>
-      <button id="fab-ordine" class="fab nascosto" title="Nuova prenotazione">+</button>
+      <button id="fab-ordine" class="fab" title="Nuovo ordine" aria-label="Nuovo ordine">+</button>
+    </div>
+
+    <!-- GIRO DEL GIORNO -->
+    <div id="tab-giro" class="tab-content">
+      <div class="container">
+        <div class="riga-due">
+          <div class="campo">
+            <label for="giro-data">Giorno</label>
+            <input type="date" id="giro-data" />
+          </div>
+          <div class="campo">
+            <label for="giro-ora">Partenza alle</label>
+            <input type="time" id="giro-ora" />
+          </div>
+        </div>
+        <div id="giro-avvisi"></div>
+        <div class="pila">
+          <button id="btn-calcola" class="btn btn-accento btn-blocco nascosto">🧭 Calcola il giro migliore</button>
+          <button id="btn-da-qui" class="btn btn-secondario btn-blocco nascosto">📍 Ricalcola da dove sono adesso</button>
+        </div>
+        <div id="giro-totali"></div>
+        <div id="giro-link" class="pila"></div>
+        <div id="lista-giro" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
+        <div id="giro-fatte"></div>
+        <button id="btn-giro-imp" class="btn btn-secondario btn-blocco" style="margin-top:18px">⚙️ Impostazioni del giro</button>
+      </div>
+    </div>
+
+    <!-- CLIENTI -->
+    <div id="tab-clienti" class="tab-content">
+      <div class="container">
+        <div class="barra-azioni">
+          <button id="btn-importa-cli" class="btn btn-secondario btn-piccolo">Importa elenco</button>
+          <button id="btn-nuovo-cliente" class="btn btn-accento btn-piccolo">+ Cliente</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="input-ricerca-cli" placeholder="Cerca per nome, via o città..." />
+        </div>
+        <div id="riepilogo-cli" class="riepilogo"></div>
+        <div id="lista-cli" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
+      </div>
     </div>
 
     <!-- MAGAZZINO -->
@@ -75,8 +125,8 @@
         <div class="barra-azioni">
           <button id="btn-pdf-magazzino" class="btn btn-secondario btn-piccolo">🖨️ PDF</button>
           <span>
-            <button id="btn-importa" class="btn btn-secondario btn-piccolo nascosto">Importa elenco</button>
-            <button id="btn-nuovo-articolo" class="btn btn-accento btn-piccolo nascosto">+ Prodotto</button>
+            <button id="btn-importa" class="btn btn-secondario btn-piccolo">Importa elenco</button>
+            <button id="btn-nuovo-articolo" class="btn btn-accento btn-piccolo">+ Prodotto</button>
           </span>
         </div>
         <div class="toolbar">
@@ -92,36 +142,70 @@
       </div>
     </div>
 
-    <!-- VENDITE -->
+    <!-- VENDITE AL DETTAGLIO -->
     <div id="tab-vendite" class="tab-content">
       <div class="container">
         <div class="barra-azioni">
           <span class="testo-secondario">Vendita al banco (senza prenotazione)</span>
-          <button id="btn-nuova-vendita" class="btn btn-accento btn-piccolo nascosto">+ Vendita</button>
         </div>
         <div id="riepilogo-vendite" class="riepilogo"></div>
         <div id="lista-vendite" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
       </div>
+      <button id="fab-vendita" class="fab" title="Nuova vendita" aria-label="Nuova vendita">+</button>
     </div>
 
-    <!-- ORDINI A MONOART -->
+    <!-- FORNITORE (MONOART) -->
     <div id="tab-forn" class="tab-content">
       <div class="container">
         <button id="btn-pdf-riepilogo-forn" class="btn btn-secondario btn-blocco" style="padding:14px;font-size:1rem;margin:4px 0 26px">📋 PDF riepilogo di tutto ciò che è in ordine</button>
-        <h3 class="sezione">Da riordinare</h3>
-        <div class="barra-azioni">
-          <label class="testo-secondario"><input type="checkbox" id="chk-tutti-forn" /> Mostra tutti i prodotti</label>
-          <button id="btn-crea-ordine-forn" class="btn btn-accento btn-piccolo nascosto">📄 Crea ordine</button>
-        </div>
-        <div id="riepilogo-forn" class="riepilogo"></div>
-        <div id="forn-limite" class="riepilogo"></div>
-        <div id="lista-riordino" class="lista"></div>
-        <div class="campo" style="margin-top:12px">
-          <label for="forn-note">Note per il fornitore Monoart (opzionale)</label>
-          <input type="text" id="forn-note" placeholder="Es. consegna entro venerdì" />
+        <div id="box-riordino">
+          <h3 class="sezione">Da riordinare</h3>
+          <div class="barra-azioni">
+            <label class="testo-secondario"><input type="checkbox" id="chk-tutti-forn" /> Mostra tutti i prodotti</label>
+            <button id="btn-crea-ordine-forn" class="btn btn-accento btn-piccolo">📄 Crea ordine</button>
+          </div>
+          <div id="riepilogo-forn" class="riepilogo"></div>
+          <div id="forn-limite" class="riepilogo"></div>
+          <div id="lista-riordino" class="lista"></div>
+          <div class="campo" style="margin-top:12px">
+            <label for="forn-note">Note per il fornitore Monoart (opzionale)</label>
+            <input type="text" id="forn-note" placeholder="Es. consegna entro venerdì" />
+          </div>
         </div>
         <h3 class="sezione">Ordini a fornitore (Monoart)</h3>
-        <div id="lista-forn" class="lista"></div>
+        <div id="lista-forn" class="lista"><div class="stato-vuoto">Caricamento...</div></div>
+      </div>
+    </div>
+
+    <!-- REGISTRO ATTIVITÀ -->
+    <div id="tab-registro" class="tab-content">
+      <div class="container">
+        <div class="pannello pannello-copia">
+          <h2 class="titolo-scheda">Copia di sicurezza</h2>
+          <p class="testo-secondario">Scarica sul computer prodotti, ordini, vendite, ordini a Monoart, clienti e registro. Fallo una volta a settimana.</p>
+          <button id="btn-copia-dati" class="btn btn-primario btn-blocco">💾 Scarica una copia dei dati</button>
+          <p id="copia-stato" class="aiuto" role="status"></p>
+        </div>
+        <h2 class="titolo-scheda" style="margin-bottom:14px">Registro attività</h2>
+        <div class="riga-due">
+          <div class="campo"><label for="reg-chi">Operatore</label><select id="reg-chi"><option value="">Tutti gli operatori</option></select></div>
+          <div class="campo"><label for="reg-tipo">Operazioni</label><select id="reg-tipo"><option value="">Tutte</option><option value="ordini">Ordini</option><option value="vendite">Vendite</option><option value="fornitore">Fornitore</option><option value="consegne">Consegne</option><option value="magazzino">Magazzino</option><option value="clienti">Clienti</option><option value="operatori">Operatori</option><option value="dati">Copie dei dati</option></select></div>
+        </div>
+        <div class="campo"><label for="reg-giorno">Giorno (vuoto = le ultime)</label><input type="date" id="reg-giorno" /></div>
+        <div id="riepilogo-registro" class="riepilogo"></div>
+        <div id="lista-registro"></div>
+        <button id="btn-reg-altre" class="btn btn-secondario btn-blocco nascosto">Mostra operazioni più vecchie</button>
+      </div>
+    </div>
+
+    <!-- OPERATORI -->
+    <div id="tab-utenti" class="tab-content">
+      <div class="container">
+        <div class="barra-azioni">
+          <span class="testo-secondario">Chi può entrare nell'app e cosa può fare</span>
+          <button id="btn-nuovo-utente" class="btn btn-accento btn-piccolo">+ Operatore</button>
+        </div>
+        <div id="lista-utenti" class="lista"></div>
       </div>
     </div>
   </div>
@@ -129,11 +213,13 @@
   <!-- MODALE ORDINE CLIENTE -->
   <div id="modale-ordine" class="overlay nascosto">
     <div class="modale">
-      <h2 id="modale-titolo-ordine">Nuova prenotazione</h2>
+      <h2 id="modale-titolo-ordine">Nuovo ordine cliente</h2>
       <form id="form-ordine">
-        <div class="campo">
+        <div class="campo" id="campo-cliente">
           <label for="ord-cliente">Cliente</label>
-          <input type="text" id="ord-cliente" required placeholder="Nome cliente" />
+          <input type="text" id="ord-cliente" class="con-tenda" required placeholder="Scegli o scrivi il nome" autocomplete="off" role="combobox" aria-controls="ord-suggerimenti" aria-expanded="false" />
+          <div id="ord-suggerimenti"></div>
+          <div id="ord-collegato" class="aiuto"></div>
         </div>
         <div class="riga-due">
           <div class="campo">
@@ -141,62 +227,83 @@
             <input type="tel" id="ord-telefono" inputmode="tel" />
           </div>
           <div class="campo">
-            <label for="ord-data">Data</label>
+            <label for="ord-data" id="etichetta-data">Data</label>
             <input type="date" id="ord-data" required />
           </div>
         </div>
         <div class="campo">
-          <label for="ord-modalita">Ritiro o consegna</label>
+          <label for="ord-modalita">Come arriva al cliente</label>
           <select id="ord-modalita">
+            <option value="consegna">Consegna (con l'autista)</option>
+            <option value="spedizione">Spedizione con corriere</option>
             <option value="ritiro">Ritiro (il cliente passa)</option>
-            <option value="consegna">Consegna (porto io)</option>
           </select>
         </div>
         <div class="campo nascosto" id="campo-indirizzo">
-          <label for="ord-indirizzo">Indirizzo di consegna</label>
+          <label for="ord-indirizzo" id="etichetta-indirizzo">Indirizzo di consegna</label>
           <input type="text" id="ord-indirizzo" placeholder="Via, numero, città" />
+          <button type="button" id="btn-ord-archivio" class="link-btn nascosto">👤 Salva il cliente in archivio</button>
         </div>
-        <div class="campo">
+        <div class="riga-due nascosto" id="campo-spedizione">
+          <div class="campo"><label for="ord-corriere">Corriere (se lo sai già)</label><input type="text" id="ord-corriere" list="elenco-corrieri" autocomplete="off" /></div>
+          <div class="campo"><label for="ord-tracking">Numero di spedizione</label><input type="text" id="ord-tracking" autocomplete="off" /></div>
+        </div>
+        <datalist id="elenco-corrieri"><option value="BRT"></option><option value="GLS"></option><option value="DHL"></option><option value="UPS"></option><option value="FedEx"></option><option value="SDA"></option><option value="Poste Italiane"></option></datalist>
+        <div class="nascosto" id="campo-consegna">
+          <div class="riga-due">
+            <div class="campo"><label for="ord-da">Non prima delle</label><input type="time" id="ord-da" /></div>
+            <div class="campo"><label for="ord-a">Entro le</label><input type="time" id="ord-a" /></div>
+          </div>
+          <label class="spunta"><input type="checkbox" id="ord-prio" /> Urgente: consegna per prima</label>
+        </div>
+        <div class="campo" id="campo-cerca">
           <label for="ord-cerca">Prodotti (quantità)</label>
           <input type="text" id="ord-cerca" placeholder="Cerca prodotto..." />
         </div>
         <div id="ord-righe"></div>
         <div id="ord-totale" class="riepilogo"></div>
+        <div id="campo-pallet" class="pannello-pallet nascosto">
+          <h3 class="sezione">Collo per il corriere</h3>
+          <div id="ord-pallet" role="status"></div>
+          <div class="campo riga-pedana"><label for="ord-pedana">Altezza pedana vuota (cm)</label><input type="number" id="ord-pedana" min="0" max="60" step="0.1" inputmode="decimal" /></div>
+          <div class="aiuto">8 scatole da 40×30×11 cm per strato. Il corriere ritira fino a 180 cm, pedana compresa: oltre, si passa a un altro pallet.</div>
+          <button type="button" id="btn-cartello" class="btn btn-secondario btn-blocco" style="margin-top:12px">🖨️ Cartello per il pallet (PDF)</button>
+          <button type="button" id="btn-mittente" class="link-btn nascosto">Cambia mittente</button>
+        </div>
         <div class="campo">
           <label for="ord-note">Note</label>
           <textarea id="ord-note" rows="2"></textarea>
         </div>
+        <div id="ord-azioni-extra"></div>
+        <div id="ord-storia"></div>
         <div class="modale-azioni">
           <button type="button" id="btn-annulla-ordine" class="btn btn-secondario">Chiudi</button>
           <button type="submit" id="btn-salva-ordine" class="btn btn-accento">Salva</button>
         </div>
-        <div id="ord-azioni-extra"></div>
       </form>
     </div>
   </div>
 
-  <!-- MODALE VENDITA -->
-  <div id="modale-vendita" class="overlay nascosto">
+  <!-- MODALE OPERATORE -->
+  <div id="modale-utente" class="overlay nascosto">
     <div class="modale">
-      <h2>Nuova vendita al dettaglio</h2>
-      <form id="form-vendita">
-        <div class="campo">
-          <label for="vend-data">Data</label>
-          <input type="date" id="vend-data" required />
+      <h2 id="titolo-utente">Nuovo operatore</h2>
+      <form id="form-utente" autocomplete="off">
+        <div class="campo"><label for="ute-nome">Nome</label><input type="text" id="ute-nome" required /></div>
+        <div class="campo"><label for="ute-email">Email per entrare</label><input type="email" id="ute-email" required autocomplete="off" /></div>
+        <div class="campo" id="campo-ute-password"><label for="ute-password">Password provvisoria (minimo 6 caratteri)</label><input type="text" id="ute-password" minlength="6" autocomplete="off" /></div>
+        <div class="campo"><label for="ute-ruolo">Cosa può fare</label>
+          <select id="ute-ruolo">
+            <option value="segreteria">Segreteria: ordini e vendite</option>
+            <option value="magazzino">Magazzino: riceve la merce da Monoart</option>
+            <option value="autista">Autista: solo consegne</option>
+            <option value="admin">Admin: tutto</option>
+          </select>
         </div>
-        <div class="campo">
-          <label for="vend-cerca">Prodotti venduti (quantità)</label>
-          <input type="text" id="vend-cerca" placeholder="Cerca prodotto..." />
-        </div>
-        <div id="vend-righe"></div>
-        <div id="vend-totale" class="riepilogo"></div>
-        <div class="campo">
-          <label for="vend-note">Note (opzionale)</label>
-          <input type="text" id="vend-note" placeholder="Es. cliente di passaggio" />
-        </div>
+        <div id="ute-extra"></div>
         <div class="modale-azioni">
-          <button type="button" id="btn-annulla-vendita" class="btn btn-secondario">Chiudi</button>
-          <button type="submit" id="btn-salva-vendita" class="btn btn-accento">Salva</button>
+          <button type="button" id="btn-annulla-utente" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-utente" class="btn btn-accento">Salva</button>
         </div>
       </form>
     </div>
@@ -220,7 +327,7 @@
         </div>
         <div class="riga-due">
           <div class="campo">
-            <label for="art-codice">Codice Monoart</label>
+            <label for="art-codice">Codice</label>
             <input type="text" id="art-codice" placeholder="Opzionale" />
           </div>
           <div class="campo">
@@ -230,7 +337,7 @@
         </div>
         <div class="campo">
           <label for="art-quantita">Giacenza reale (pezzi in magazzino)</label>
-          <input type="number" id="art-quantita" required min="0" step="1" inputmode="numeric" value="0" />
+          <input type="number" id="art-quantita" required step="1" inputmode="numeric" value="0" />
           <small id="art-quantita-sc" class="testo-secondario"></small>
         </div>
         <div class="riga-due">
@@ -249,26 +356,28 @@
           <label for="art-note">Note</label>
           <textarea id="art-note" rows="2"></textarea>
         </div>
+        <div id="art-azioni-extra"></div>
         <div class="modale-azioni">
           <button type="button" id="btn-annulla-articolo" class="btn btn-secondario">Annulla</button>
           <button type="submit" id="btn-salva-articolo" class="btn btn-accento">Salva</button>
         </div>
-        <div id="art-azioni-extra"></div>
       </form>
     </div>
   </div>
 
-  <!-- MODALE IMPORTA ELENCO -->
-  <div id="modale-import" class="overlay nascosto">
+  <!-- MODALE VENDITA -->
+  <div id="modale-vendita" class="overlay nascosto">
     <div class="modale">
-      <h2>Importa elenco prodotti</h2>
-      <form id="form-import">
-        <p class="testo-secondario" style="margin-bottom:10px">Una riga per prodotto, con i campi separati da punto e virgola (oppure incolla da Excel):<br /><b>nome; pezzi per scatola; scorta minima (in scatole); giacenza (in pezzi); codice</b><br />I <b>pezzi per scatola sono obbligatori</b>; scorta, giacenza e codice sono facoltativi. I prodotti già presenti vengono saltati.</p>
-        <textarea id="imp-testo" placeholder="Sigaro; 10; 2; 35&#10;Pomodoro; 9; 2; 12"></textarea>
-        <div id="imp-esito" class="riepilogo"></div>
+      <h2>Nuova vendita al dettaglio</h2>
+      <form id="form-vendita">
+        <div class="campo"><label for="vend-data">Data</label><input type="date" id="vend-data" required /></div>
+        <div class="campo"><label for="vend-cerca">Prodotti venduti (quantità)</label><input type="text" id="vend-cerca" placeholder="Cerca prodotto..." /></div>
+        <div id="vend-righe"></div>
+        <div id="vend-totale" class="riepilogo"></div>
+        <div class="campo"><label for="vend-note">Note (opzionale)</label><input type="text" id="vend-note" placeholder="Es. cliente di passaggio" /></div>
         <div class="modale-azioni">
-          <button type="button" id="btn-annulla-import" class="btn btn-secondario">Chiudi</button>
-          <button type="submit" id="btn-salva-import" class="btn btn-accento">Importa</button>
+          <button type="button" id="btn-annulla-vendita" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-vendita" class="btn btn-accento">Salva</button>
         </div>
       </form>
     </div>
@@ -287,12 +396,137 @@
     </div>
   </div>
 
+  <!-- MODALE IMPORTA ELENCO -->
+  <div id="modale-import" class="overlay nascosto">
+    <div class="modale">
+      <h2>Importa elenco prodotti</h2>
+      <form id="form-import">
+        <p class="testo-secondario" style="margin-bottom:10px">Una riga per prodotto, con i campi separati da punto e virgola (oppure incolla da Excel):<br /><b>nome; pezzi per scatola; scorta minima (in scatole); giacenza (in pezzi); codice; riordina fino a (in scatole)</b><br />I <b>pezzi per scatola sono obbligatori</b>; gli altri campi sono facoltativi. I prodotti già presenti vengono saltati.</p>
+        <textarea id="imp-testo" placeholder="Sigaro; 10; 2; 35; S01; 6&#10;Pomodoro; 9; 2; 12; P01; 6"></textarea>
+        <div id="imp-esito" class="riepilogo"></div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-import" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-import" class="btn btn-accento">Importa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE CLIENTE -->
+  <div id="modale-cliente" class="overlay nascosto">
+    <div class="modale">
+      <h2 id="titolo-cliente">Nuovo cliente</h2>
+      <form id="form-cliente">
+        <div class="campo"><label for="cli-nome">Nome</label><input type="text" id="cli-nome" required placeholder="Es. Bar Centrale" /></div>
+        <div class="campo"><label for="cli-tipo">Tipo</label><select id="cli-tipo"><option value="cliente">Cliente</option><option value="puntovendita">Punto vendita</option></select></div>
+        <div class="campo"><label for="cli-telefono">Telefono</label><input type="tel" id="cli-telefono" inputmode="tel" /></div>
+        <div class="campo"><label for="cli-via">Via e numero</label><input type="text" id="cli-via" required placeholder="Es. Via Roma 1" /></div>
+        <div class="campo"><label for="cli-citta">Città</label><input type="text" id="cli-citta" required /></div>
+        <div class="riga-due">
+          <div class="campo"><label for="cli-cap">CAP</label><input type="text" id="cli-cap" inputmode="numeric" maxlength="5" /></div>
+          <div class="campo"><label for="cli-prov">Provincia</label><input type="text" id="cli-prov" maxlength="2" placeholder="Es. PD" /></div>
+        </div>
+        <button type="button" id="btn-verifica" class="btn btn-secondario btn-blocco" style="margin-bottom:14px">🗺️ Controlla l'indirizzo su Google Maps</button>
+        <div class="riga-due">
+          <div class="campo"><label for="cli-da">Riceve dalle</label><input type="time" id="cli-da" /></div>
+          <div class="campo"><label for="cli-a">Fino alle</label><input type="time" id="cli-a" /></div>
+        </div>
+        <div class="campo"><label for="cli-sosta">Minuti di sosta (se diversi dal solito)</label><input type="number" id="cli-sosta" min="0" max="240" step="1" inputmode="numeric" /></div>
+        <div class="campo">
+          <label for="cli-pos">Posizione esatta (solo se Maps sbaglia)</label>
+          <input type="text" id="cli-pos" autocomplete="off" placeholder="Es. 45.40641, 11.87676" />
+          <button type="button" id="btn-qui" class="btn btn-secondario btn-blocco" style="margin-top:8px">📍 Sono dal cliente: salva questa posizione</button>
+          <div class="aiuto" id="cli-pos-esito">In Google Maps tieni premuto sul punto giusto, copia i due numeri e incollali qui.</div>
+        </div>
+        <div class="campo"><label for="cli-note">Note (citofono, piano, parcheggio...)</label><textarea id="cli-note" rows="2"></textarea></div>
+        <div id="cli-extra"></div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-cliente" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-cliente" class="btn btn-accento">Salva</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE IMPORTA CLIENTI -->
+  <div id="modale-import-cli" class="overlay nascosto">
+    <div class="modale">
+      <h2>Importa elenco clienti</h2>
+      <form id="form-import-cli">
+        <p class="testo-secondario" style="margin-bottom:10px">Una riga per cliente, con i campi separati da punto e virgola (oppure copia le colonne da Excel e incollale):<br /><b>nome; via e numero; CAP; città; provincia; telefono; note</b><br />Nome, via e città sono obbligatori. I clienti già presenti vengono saltati.</p>
+        <textarea id="ic-testo" aria-label="Elenco clienti" placeholder="Bar Centrale; Via Roma 1; 35100; Padova; PD; 049123456"></textarea>
+        <div id="ic-esito" class="riepilogo"></div>
+        <div class="modale-azioni">
+          <button type="button" id="btn-annulla-import-cli" class="btn btn-secondario">Chiudi</button>
+          <button type="submit" id="btn-salva-import-cli" class="btn btn-accento">Importa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODALE IMPOSTAZIONI GIRO -->
+  <div id="modale-giro-imp" class="overlay nascosto">
+    <div class="modale">
+      <h2>Impostazioni del giro</h2>
+        <form id="form-giro-imp">
+          <h3 class="sezione">Punto di partenza</h3>
+          <div>
+            <div class="campo">
+              <label for="gi-via">Via e numero</label>
+              <input type="text" id="gi-via" required placeholder="Es. Via Roma 1" />
+            </div>
+            <div class="campo">
+              <label for="gi-citta">Città</label>
+              <input type="text" id="gi-citta" required />
+            </div>
+            <div class="riga-due">
+              <div class="campo"><label for="gi-cap">CAP</label><input type="text" id="gi-cap" inputmode="numeric" maxlength="5" /></div>
+              <div class="campo"><label for="gi-prov">Provincia</label><input type="text" id="gi-prov" maxlength="2" placeholder="Es. PD" /></div>
+            </div>
+          </div>
+          <h3 class="sezione">Come si svolge il giro</h3>
+          <div>
+            <div class="riga-due">
+              <div class="campo"><label for="gi-ora">Partenza abituale</label><input type="time" id="gi-ora" required value="09:00" /></div>
+              <div class="campo"><label for="gi-sosta">Minuti di sosta per cliente</label><input type="number" id="gi-sosta" required min="0" max="240" step="1" inputmode="numeric" value="5" /></div>
+            </div>
+            <div class="campo">
+              <label for="gi-margine">Margine per il traffico (%)</label>
+              <input type="number" id="gi-margine" required min="0" max="100" step="1" inputmode="numeric" value="15" />
+              <div class="aiuto">I tempi si calcolano a strade libere: questo margine li allunga. Il traffico del momento lo vedi poi in Google Maps.</div>
+            </div>
+            <label class="spunta"><input type="checkbox" id="gi-rientro" checked /> Alla fine torno al punto di partenza</label>
+            <label class="spunta"><input type="checkbox" id="gi-app" checked /> Sul telefono c'è l'app Google Maps</label>
+          </div>
+          <h3 class="sezione">Google Maps</h3>
+          <div>
+            <div class="campo">
+              <label for="gi-chiave">Chiave API</label>
+              <input type="text" id="gi-chiave" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza..." />
+              <div class="aiuto" id="gi-consumo"></div>
+            </div>
+          </div>
+          <div class="modale-azioni">
+            <button type="button" id="btn-annulla-giro-imp" class="btn btn-secondario">Chiudi</button>
+            <button type="submit" id="btn-salva-giro-imp" class="btn btn-accento">Salva</button>
+          </div>
+        </form>
+    </div>
+  </div>
+
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <script src="js/firebase-config.js"></script>
-  <script src="js/auth.js"></script>
-  <script src="js/magazzino.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/firebase-config.js?v=10"></script>
+  <script src="js/dialoghi.js?v=10"></script>
+  <script src="js/dati.js?v=10"></script>
+  <script src="js/prova.js?v=10"></script>
+  <script src="js/avvio.js?v=10"></script>
+  <script src="js/auth.js?v=10"></script>
+  <script src="js/copia-dati.js?v=10"></script>
+  <script src="js/cartello.js?v=10"></script>
+  <script src="js/percorso.js?v=10"></script>
+  <script src="js/consegne.js?v=10"></script>
+  <script src="js/app.js?v=10"></script>
 </body>
 </html>

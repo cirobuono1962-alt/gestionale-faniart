@@ -2,46 +2,109 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function ruolo() {
-      return get(/databases/$(database)/documents/utenti/$(request.auth.uid)).data.ruolo;
+    // admin = tutto · segreteria = ordini e vendite · magazzino = riceve la merce da Monoart · autista = consegne
+    function utente() {
+      return get(/databases/$(database)/documents/utenti/$(request.auth.uid)).data;
     }
-    function autenticato() {
+    function ruolo(ammessi) {
       return request.auth != null
-        && exists(/databases/$(database)/documents/utenti/$(request.auth.uid));
+        && exists(/databases/$(database)/documents/utenti/$(request.auth.uid))
+        && utente().get('attivo', true) == true
+        && utente().ruolo in ammessi;
     }
-    function scrive() {
-      return autenticato() && (ruolo() == 'admin' || ruolo() == 'operatore');
-    }
-    function admin() {
-      return autenticato() && ruolo() == 'admin';
+    function admin() { return ruolo(['admin']); }
+    function tutti() { return ruolo(['admin', 'segreteria', 'magazzino', 'autista']); }
+    function cambiaSolo(campi) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campi);
     }
 
     match /utenti/{uid} {
-      allow read: if request.auth != null && (request.auth.uid == uid || admin());
+      allow read: if (request.auth != null && request.auth.uid == uid) || admin();
       allow write: if admin();
     }
 
+    // La giacenza la alza il magazzino (arrivo merce) e la abbassano autista (consegna) e segreteria (spedizione, vendita); il resto è dell'admin
     match /articoli/{id} {
-      allow read: if autenticato();
-      allow create, update: if scrive();
-      allow delete: if admin();
+      allow read: if tutti();
+      allow create, delete: if admin();
+      allow update: if admin()
+        || (ruolo(['magazzino']) && cambiaSolo(['quantita'])
+            && request.resource.data.quantita > resource.data.quantita)
+        || (ruolo(['autista', 'segreteria']) && cambiaSolo(['quantita'])
+            && request.resource.data.quantita < resource.data.quantita);
     }
 
+    // La segreteria carica ordini nuovi; l'autista può solo segnare consegnato, una volta sola
     match /ordini/{id} {
-      allow read: if autenticato();
-      allow create, update, delete: if scrive();
+      allow read: if tutti();
+      allow create: if ruolo(['admin', 'segreteria'])
+        && request.resource.data.stato == 'prenotato'
+        && request.resource.data.creatoDa == request.auth.uid;
+      allow update: if admin()
+        || (ruolo(['autista']) && cambiaSolo(['stato', 'ritiratoIl', 'aggiornatoDa'])
+            && resource.data.modalita == 'consegna'
+            && resource.data.stato == 'prenotato'
+            && request.resource.data.stato == 'ritirato')
+        // La segreteria segna spedito un ordine con corriere, una volta sola, e può correggere corriere e numero
+        || (ruolo(['segreteria']) && resource.data.modalita == 'spedizione'
+            && ((cambiaSolo(['stato', 'ritiratoIl', 'aggiornatoDa', 'corriere', 'tracking'])
+                  && resource.data.stato == 'prenotato'
+                  && request.resource.data.stato == 'ritirato')
+                || cambiaSolo(['aggiornatoDa', 'corriere', 'tracking'])));
+      allow delete: if admin();
     }
 
+    // Vendite al dettaglio: le registra admin o segreteria, le annulla solo l'admin
     match /vendite/{id} {
-      allow read: if autenticato();
-      allow create: if scrive();
+      allow read: if ruolo(['admin', 'segreteria']);
+      allow create: if ruolo(['admin', 'segreteria']) && request.resource.data.creatoDa == request.auth.uid;
+      allow update: if admin();
+      allow delete: if admin() && resource.data.righe is map;
+    }
+
+    // Ordini al fornitore Monoart: li crea e modifica l'admin; il magazzino li legge e conferma gli arrivi
+    match /ordiniforn/{id} {
+      allow read: if ruolo(['admin', 'magazzino']);
+      allow create: if admin();
+      allow update: if admin()
+        || (ruolo(['magazzino']) && cambiaSolo(['ricevute', 'stato', 'arrivatoIl', 'chiusoParziale'])
+            && resource.data.stato == 'inviato');
       allow delete: if admin();
     }
 
-    match /ordiniforn/{id} {
-      allow read: if autenticato();
-      allow create, update: if scrive();
-      allow delete: if admin();
+    // Registro attività: ognuno scrive solo a nome proprio e con l'ora del server.
+    // Nessuno, nemmeno l'admin, può modificare o cancellare.
+    match /registro/{id} {
+      allow read: if admin();
+      allow create: if tutti()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.ruolo == utente().ruolo
+        && request.resource.data.quando == request.time
+        && request.resource.data.testo is string && request.resource.data.testo.size() <= 2000;
+      allow update, delete: if false;
+    }
+
+    // La segreteria aggiunge clienti nuovi, solo l'admin li modifica o elimina
+    match /clienti/{id} {
+      allow read: if ruolo(['admin', 'segreteria', 'autista']);
+      allow create: if ruolo(['admin', 'segreteria']);
+      allow update, delete: if admin();
+    }
+
+    // Giro del giorno (id = data, es. 2026-12-23)
+    match /giri/{id} {
+      allow read, write: if ruolo(['admin', 'autista']);
+    }
+
+    // Punto di partenza, orari, chiave Google Maps. La segreteria legge solo il mittente dei cartelli
+    match /impostazioni/{id} {
+      allow read: if ruolo(['admin', 'autista']) || (id == 'mittente' && ruolo(['segreteria']));
+      allow write: if admin();
+    }
+
+    // Contatore mensile dei calcoli Google
+    match /consumi/{id} {
+      allow read, create, update: if ruolo(['admin', 'autista']);
     }
   }
 }

@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --c1: #1f6f5c;
   --c1-scuro: #14503f;
   --accento: #e0892b;
@@ -115,5 +116,101 @@ h3.sezione { margin: 18px 0 10px; font-size: 1rem; color: var(--c1-scuro); }
 .tab-btn.attivo { background: var(--c1); border-color: var(--c1); color: #fff; }
 @media (min-width: 600px) { .tab-btn { font-size: .85rem; flex-direction: row; gap: 8px; min-height: 48px; } }
 
-/* Tasti Chiudi / Salva sempre visibili in fondo alla finestra, anche scorrendo l'elenco */
-.modale-azioni { position: sticky; bottom: -22px; z-index: 5; background: #fff; margin: 14px -20px -22px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--bordo); }
+/* ---- Giro ---- */
+.tappa { background: #fff; border-radius: var(--raggio); box-shadow: var(--ombra); padding: 13px 15px; border-left: 5px solid var(--c1); }
+.tappa.tardi { border-left-color: var(--errore); }
+.tappa .testa { display: flex; gap: 12px; align-items: flex-start; }
+.tappa .num { flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: var(--c1); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.tappa .info { flex: 1; min-width: 0; cursor: pointer; }
+.tappa .titolo { font-weight: 600; overflow-wrap: anywhere; }
+.tappa .dettagli { font-size: .82rem; color: var(--testo2); margin-top: 3px; overflow-wrap: anywhere; }
+.tappa .ora { text-align: right; font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
+.tappa .ora small { display: block; font-weight: 400; font-size: .72rem; color: var(--testo2); }
+.tappa .azioni { display: grid; grid-template-columns: 1fr 1fr 44px 44px; gap: 8px; margin-top: 12px; }
+.tappa .azioni .btn { padding: 11px 4px; font-size: .85rem; text-decoration: none; min-height: 44px; }
+a.btn { text-decoration: none; }
+.btn-ok { background: var(--ok); color: #fff; }
+.avviso { background: #fff3e0; color: #7a4a00; border-radius: 8px; padding: 10px 12px; font-size: .85rem; margin-bottom: 12px; line-height: 1.4; }
+.avviso.rosso { background: #fdecea; color: var(--errore); }
+.pila { display: grid; gap: 8px; margin-bottom: 14px; }
+.totali { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.totali div { background: #fff; border-radius: var(--raggio); box-shadow: var(--ombra); padding: 10px 6px; text-align: center; font-weight: 700; font-size: 1.05rem; }
+.totali small { display: block; font-weight: 400; font-size: .72rem; color: var(--testo2); }
+.spunta { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: .95rem; }
+.spunta input { width: 22px; height: 22px; flex-shrink: 0; }
+.aiuto { font-size: .78rem; color: var(--testo2); margin-top: 5px; line-height: 1.4; }
+.pannello { background: #fff; border-radius: var(--raggio); box-shadow: var(--ombra); padding: 16px 15px 4px; margin-bottom: 14px; }
+.card .titolo { white-space: normal; }
+#ic-testo { width: 100%; min-height: 180px; font-family: monospace; font-size: 14px; padding: 10px; border: 1px solid var(--bordo); border-radius: 8px; margin-bottom: 8px; }
+.sugg { display: block; width: 100%; text-align: left; padding: 10px 12px; margin-top: 6px; border: 1px solid var(--bordo); border-radius: 8px; background: #f4f7f5; font-size: .85rem; color: var(--testo); cursor: pointer; }
+/* 6 schede: due file da tre sul telefono */
+.tab-bar { grid-template-columns: repeat(3, 1fr); }
+.tab-btn { min-height: 52px; }
+@media (min-width: 760px) { .tab-bar { grid-template-columns: repeat(6, 1fr); } }
+
+/* ---- Faniart ---- */
+.badge.blu { background: #e3f1ec; color: var(--c1); }
+.titolo-scheda { font-size: 1.15rem; color: var(--c1-scuro); }
+.riga-ordine { background: #fff; }
+.riga-ordine.urgente { border-color: var(--errore); }
+.riga-ordine .da-fare { display: block; color: var(--c1); font-size: .95rem; }
+.qta-col > small { display: block; font-size: .72rem; color: var(--testo2); margin-bottom: 3px; }
+.barra-carico { position: sticky; bottom: 0; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--sfondo); z-index: 40; }
+.barra-carico .btn { padding: 15px; }
+.dialogo { z-index: 300; align-items: center; padding: 16px; }
+.dialogo .modale { border-radius: var(--raggio); max-width: 400px; }
+.dialogo p { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
+.campo-dialogo { width: 100%; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--bordo); border-radius: 8px; font-size: 16px; }
+#barra-prova { background: #14503f; color: #fff; padding: 10px 14px; font-size: .85rem; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; }
+#barra-prova div { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+#barra-prova button { border: 1px solid #ffffff66; background: transparent; color: #fff; border-radius: 8px; padding: 9px 11px; font: inherit; font-weight: 600; cursor: pointer; }
+#barra-prova button[aria-pressed="true"] { background: #fff; color: #14503f; }
+.app-header h1 { white-space: nowrap; }
+@media (max-width: 520px) {
+  #lista-produzione .riga-ordine { flex-wrap: wrap; }
+  #lista-produzione .qta-col { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+  #lista-produzione .qta-col > small { font-size: .85rem; margin: 0; }
+}
+
+/* ---- Registro: con 7 schede, 4 per riga sul telefono ---- */
+.tab-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 900px) { .tab-bar { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+.riga-registro { background: #fff; border: 1px solid var(--bordo); border-radius: 8px; padding: 11px 13px; margin-bottom: 8px; }
+.riga-registro div { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; font-size: .92rem; }
+.riga-registro span { color: var(--c1); font-weight: 600; font-size: .85rem; }
+.riga-registro p { font-size: .85rem; margin: 4px 0; overflow-wrap: anywhere; line-height: 1.4; }
+.riga-registro time { font-size: .78rem; color: var(--testo2); }
+
+/* ---- Finestre: Chiudi e Salva sempre visibili in fondo ---- */
+.modale { max-height: 92dvh; }
+.overlay:not(.dialogo) .modale { padding-bottom: 0; }
+.overlay:not(.dialogo) .modale-azioni { position: sticky; bottom: 0; z-index: 5; margin: 18px -20px 0; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--bordo); }
+
+.pannello-copia { padding-bottom: 14px; margin-bottom: 22px; }
+.pannello-copia p { margin: 6px 0 12px; }
+.pannello-copia .aiuto { margin: 8px 0 0; }
+
+/* ---- Tendina clienti ---- */
+.campo input.con-tenda { padding-right: 38px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%236b7370' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center; }
+.tenda { border: 1px solid var(--bordo); border-radius: 8px; margin-top: 4px; max-height: 260px; overflow-y: auto; box-shadow: var(--ombra); }
+.tenda .sugg { margin: 0; border: 0; border-bottom: 1px solid var(--bordo); border-radius: 0; background: #fff; }
+.tenda .sugg:hover, .tenda .sugg:focus { background: #e3f1ec; }
+.tenda .nuovo { position: sticky; top: 0; color: var(--c1); font-weight: 700; background: #f4f7f5; }
+.tenda .aiuto { padding: 10px 12px; margin: 0; }
+
+/* ---- Pallet ---- */
+.pannello-pallet { border: 1px solid var(--bordo); border-radius: 8px; padding: 12px; margin-bottom: 14px; background: #f4f7f5; }
+.pannello-pallet .sezione { margin-top: 0; }
+.pallet { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--bordo); font-size: .9rem; }
+.pallet strong { font-size: 1.35rem; color: var(--c1); text-align: right; white-space: nowrap; }
+.pallet small { display: block; font-size: .72rem; font-weight: 400; color: var(--testo2); }
+.riga-pedana { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; }
+.riga-pedana label { margin: 0; }
+.campo.riga-pedana input { width: 90px; text-align: center; }
+
+/* ---- Anteprima delle prossime consegne ---- */
+.card.giorno { width: 100%; border-width: 0 0 0 5px; border-left-color: var(--c1); font: inherit; color: inherit; text-align: left; align-items: flex-start; }
+.card.giorno .titolo { display: block; color: var(--c1); }
+.fermata { display: block; margin-top: 9px; font-size: .88rem; }
+.fermata small { display: block; font-size: .78rem; color: var(--testo2); margin-top: 2px; }
+#lista-giro .stato-vuoto { padding: 20px 10px 6px; }

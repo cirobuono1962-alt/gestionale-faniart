@@ -1,3 +1,5 @@
+// Progetto Firebase "Gestionale Faniart". Questi dati non sono segreti: la protezione sta negli accessi e in firestore.rules.
+// Con apiKey vuota l'app parte in modalità prova, con dati inventati.
 const firebaseConfig = {
   apiKey: "AIzaSyD3Mu9TxoGWvm0BoIG-LC8twMEO8U90X5Y",
   authDomain: "gestionale-faniart.firebaseapp.com",
@@ -6,7 +8,4 @@ const firebaseConfig = {
   messagingSenderId: "523356989220",
   appId: "1:523356989220:web:69d837cd3e3341c78f35b1"
 };
-
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.firestore();
+const MODALITA_PROVA = !firebaseConfig.apiKey;

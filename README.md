@@ -1,22 +1,26 @@
-# 🍰 Monoporzioni
+# Faniart
 
-Ordini clienti, vendite al banco, magazzino e riordino a Monoart (con PDF).
+Gestionale di Faniart: ordini clienti, vendite al dettaglio, magazzino, ordini al fornitore Monoart, consegne, clienti, operatori e registro.
+Struttura identica a MonoArt; la differenza è che Faniart non produce: compra da Monoart.
 
-## Installazione
-Stessi passi di Faniart, con un progetto Firebase NUOVO:
-1. Firebase: nuovo progetto, Authentication (Email/Password), Firestore (modalità produzione).
-2. Regole: incolla `firestore.rules` nella scheda Regole e Pubblica.
-3. Registra l'app web e compila `js/firebase-config.js`.
-4. Crea l'utente in Authentication e il documento in `utenti/<UID>` con `nome` e `ruolo` = `admin`.
-5. Nuovo repository GitHub, carica i file, attiva Pages, autorizza il dominio `.github.io` in Authentication.
+## Schede e ruoli
+| Scheda | Chi la vede |
+|---|---|
+| Ordini clienti | admin, segreteria |
+| Vendite al dettaglio | admin, segreteria |
+| Magazzino | admin |
+| Fornitore (ordini a Monoart) | admin (crea, modifica, elimina), magazzino (conferma gli arrivi) |
+| Consegne | admin, autista |
+| Clienti, Operatori, Registro | admin |
 
-## Creare i 50 prodotti
-Magazzino → **Importa elenco**. Una riga per prodotto:
-`nome; pezzi per scatola; scorta minima; giacenza; codice`
-(da Excel basta copiare le colonne e incollare). Le foto si aggiungono dopo, aprendo ogni prodotto.
+## Firebase
+Progetto "Gestionale Faniart" (`gestionale-faniart`). Le regole sono in `firestore.rules`: vanno incollate in Firebase > Firestore > Regole > Pubblica.
 
-## Riordino a Monoart
-- Un prodotto va riordinato quando disponibili + in arrivo <= scorta minima.
-- Le scatole suggerite bastano per superare la scorta minima (o per arrivare a "Riordina fino a", se lo imposti).
-- **Crea ordine e PDF** salva l'ordine (stato "In arrivo") e crea il PDF da inviare.
-- Quando arriva la merce: apri l'ordine, correggi le scatole ricevute se serve e tocca **Conferma arrivo**. La giacenza sale di scatole x pezzi per scatola.
+## Consegne
+Serve una chiave API di Google Maps: si scrive dentro l'app (Consegne > Impostazioni del giro), mai nei file su GitHub.
+
+## Limite ordine a Monoart
+120 scatole sul totale di tutti gli ordini ancora in arrivo (pedana alta max 180 cm, scatole da 11 cm, 8 per strato, pedana 15 cm).
+
+## Copia di sicurezza
+Registro > Scarica una copia dei dati (solo admin).
