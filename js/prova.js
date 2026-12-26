@@ -100,6 +100,9 @@ function creaFirebaseProva() {
   const ruoliProva = { segreteria: "Segreteria", magazzino: "Magazzino", autista: "Autista" };
   [["segreteria", "ordini", "Ordine caricato", "Punto vendita Faniart · " + formattaData(dopo) + " · 16× Pistacchio, 18× Tiramisù, 9× Limone", 95], ["magazzino", "fornitore", "Merce arrivata da Monoart", "ordine del 20/12/2026 · scatole: 5× Tiramisù, 2× Sigaro", 50], ["autista", "consegne", "Giro calcolato", formattaData(oggi) + " · 3 tappe · partenza 07:00", 20]]
     .forEach(([uid, tipo, azione, testo, minuti]) => { const ms = Date.now() - minuti * 60000; metti("registro", nuovoId(), { uid, nome: ruoliProva[uid], ruolo: uid, tipo, azione, testo, rif: "", quando: { toMillis: () => ms } }); });
+  // Due righe con più di 12 mesi, per provare la pulizia del registro
+  [["Ordine caricato", "Bar Centrale · 9× Limone", 500], ["Ordine evaso", "Bar Centrale · 9× Limone", 499]]
+    .forEach(([azione, testo, giorni]) => { const ms = Date.now() - giorni * 86400000; metti("registro", nuovoId(), { uid: "segreteria", nome: "Segreteria", ruolo: "segreteria", tipo: "ordini", azione, testo, rif: "", quando: { toMillis: () => ms } }); });
   metti("impostazioni", "giro", { partenza: { via: "Via Savelli 10", citta: "Padova", cap: "35129", prov: "PD", lat: 45.4075, lon: 11.9210 }, ora: "07:00", sosta: 5, margine: 15, rientro: true, appMaps: true, chiave: "" });
   return { auth: () => authProva, firestore };
 }
