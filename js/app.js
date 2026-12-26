@@ -839,15 +839,26 @@ document.addEventListener("DOMContentLoaded", () => {
     $("titolo-utente").textContent = u ? u.nome || u.email : "Nuovo operatore";
     $("ute-nome").value = u?.nome || "";
     $("ute-email").value = u?.email || "";
-    $("ute-email").disabled = false;
     $("ute-email-nota").textContent = u ? "Qui si cambia l'email mostrata in elenco. L'email con cui la persona entra si cambia in Firebase > Authentication." : "";
     $("ute-password").value = "";
     $("ute-password").required = !u;
     $("campo-ute-password").classList.toggle("nascosto", !!u);
     $("ute-ruolo").value = u?.ruolo || "segreteria";
-    $("ute-ruolo").disabled = io; // un admin non può togliersi l'accesso da solo
+    const imposta = (modifica) => { // un operatore esistente si apre in sola lettura; "Modifica" sblocca i campi
+      $("ute-nome").disabled = $("ute-email").disabled = !modifica;
+      $("ute-ruolo").disabled = !modifica || io; // un admin non può togliersi l'accesso da solo
+      $("btn-salva-utente").classList.toggle("nascosto", !modifica);
+      $("ute-email-nota").classList.toggle("nascosto", !modifica);
+    };
+    imposta(!u);
     const ex = $("ute-extra");
     ex.innerHTML = "";
+    if (u) {
+      const m = document.createElement("button");
+      m.type = "button"; m.className = "btn btn-blocco btn-secondario"; m.style.marginTop = "10px"; m.textContent = "✏️ Modifica";
+      m.addEventListener("click", () => { imposta(true); m.classList.add("nascosto"); $("ute-nome").focus(); });
+      ex.appendChild(m);
+    }
     if (u && !io) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn-blocco " + (u.attivo === false ? "btn-primario" : "btn-pericolo"); b.style.marginTop = "10px";
