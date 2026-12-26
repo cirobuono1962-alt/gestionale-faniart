@@ -24,3 +24,7 @@ Serve una chiave API di Google Maps: si scrive dentro l'app (Consegne > Impostaz
 
 ## Copia di sicurezza
 Registro > Scarica una copia dei dati (solo admin).
+
+## Pulizia del registro
+Registro > Elimina le righe più vecchie di 12 mesi (solo admin). L'app scarica prima la copia dei dati, poi chiede conferma.
+Funziona solo dopo aver pubblicato le regole aggiornate di `firestore.rules`, che proteggono comunque le righe degli ultimi 12 mesi.
