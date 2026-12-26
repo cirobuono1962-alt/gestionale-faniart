@@ -839,7 +839,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("titolo-utente").textContent = u ? u.nome || u.email : "Nuovo operatore";
     $("ute-nome").value = u?.nome || "";
     $("ute-email").value = u?.email || "";
-    $("ute-email").disabled = !!(u && u.email); // gli accessi vecchi senza email la possono ancora scrivere (solo promemoria: il login resta quello di Firebase)
+    $("ute-email").disabled = false;
+    $("ute-email-nota").textContent = u ? "Qui si cambia l'email mostrata in elenco. L'email con cui la persona entra si cambia in Firebase > Authentication." : "";
     $("ute-password").value = "";
     $("ute-password").required = !u;
     $("campo-ute-password").classList.toggle("nascosto", !!u);
@@ -863,7 +864,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const b = $("btn-salva-utente"), nome = $("ute-nome").value.trim(), ruolo = $("ute-ruolo").value;
     b.disabled = true;
     try {
-      if (editUte) await modificaOperatore(editUte, { nome, ruolo, ...(!editUte.email && $("ute-email").value.trim() ? { email: $("ute-email").value.trim().toLowerCase() } : {}) });
+      if (editUte) await modificaOperatore(editUte, { nome, ruolo, ...($("ute-email").value.trim() ? { email: $("ute-email").value.trim().toLowerCase() } : {}) });
       else await creaOperatore({ nome, ruolo, email: $("ute-email").value.trim().toLowerCase(), password: $("ute-password").value });
       chiudiUtente();
     } catch (err) { avvisa("Errore: " + err.message); }
