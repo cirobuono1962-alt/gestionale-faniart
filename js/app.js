@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let fornAperto = null;
   let quanteReg = 200, fineReg = null;
   let editArt = null, editOrd = null, fotoCorrente = null, editUte = null;
+  let magazzino = "monoporzioni"; // quello aperto nella scheda Magazzino
   let bozza = {}; // scatole da riordinare digitate: { artId: "3" }
   let unsubs = [];
 
@@ -14,12 +15,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const nomeArt = (id) => articoli.find((a) => a.id === id)?.nome || "(prodotto eliminato)";
   nomeProdotto = nomeArt;
   const esistenti = () => new Set(articoli.map((a) => a.id));
+  // Prodotti di un ordine, divisi per magazzino
+  const merce = (righe) => dividiRighe(righe, articoli).map(([t, r]) => TIPI[t].icona + " " + elencoRighe(r)).join(" · ");
+  const mercePdf = (righe) => dividiRighe(righe, articoli).map(([t, r]) => nomeTipo(t) + ":\n" + Object.entries(r).map(([id, q]) => q + " x " + nomeArt(id)).join("\n")).join("\n");
+  const badgeTipo = (t) => `<span class="badge ${t}">${TIPI[t].icona} ${TIPI[t].nome}</span>`;
+  // L'altra metà di un ordine diviso in due spedizioni
+  const gemello = (o) => (o?.gruppo ? ordini.find((x) => x.gruppo === o.gruppo && x.id !== o.id) : null);
   const thumb = (a) => (a && a.foto ? `<img class="thumb" src="${esc(a.foto)}" alt="" />` : '<div class="thumb vuoto">📦</div>');
   const intPos = (v) => Math.max(0, Math.floor(Number(v) || 0));
 
   // Giro consegne e archivio clienti (js/consegne.js)
   const giro = creaConsegne({
-    $, esc, nomeArt, esistenti, ordini: () => ordini,
+    $, esc, merce, mercePdf, esistenti, ordini: () => ordini,
     apriOrdine: (id) => apriOrdine(id), renderOrdini: () => renderOrdini(),
     preparaPdf: () => preparaPdf(), esportaPdf: (d, n) => esportaPdf(d, n)
   });
@@ -59,19 +66,23 @@ document.addEventListener("DOMContentLoaded", () => {
     const p = prenotati(), ia = inArrivo();
     const t = $("input-ricerca-art").value.trim().toLowerCase();
     const st = $("select-stato-art").value;
-    let pezzi = 0, nSotto = 0;
-    articoli.forEach((a) => {
-      const s = statoArticolo(a, p[a.id], ia[a.id]);
-      pezzi += Number(a.quantita) || 0;
-      if (s.sotto || s.esaurito) nSotto++;
+    const miei = articoli.filter((a) => tipoDi(a) === magazzino);
+    const altro = magazzino === "lievitati" ? "monoporzioni" : "lievitati";
+    document.querySelectorAll("#scelta-magazzino [data-tipo]").forEach((b) => {
+      const t = b.dataset.tipo, suoi = articoli.filter((a) => tipoDi(a) === t);
+      const sotto = suoi.filter((a) => { const s = statoArticolo(a, p[a.id], ia[a.id]); return s.sotto || s.esaurito; }).length;
+      b.setAttribute("aria-pressed", t === magazzino);
+      b.querySelector("small").textContent = TIPI[t].temp + " · " + suoi.length + (suoi.length === 1 ? " prodotto" : " prodotti") + (sotto ? " · " + sotto + " sotto scorta" : "");
     });
-    const l = articoli.filter((a) => {
+    const pezzi = miei.reduce((n, a) => n + (Number(a.quantita) || 0), 0);
+    const trova = (a) => {
       if (t && !((a.nome || "").toLowerCase().includes(t) || (a.codice || "").toLowerCase().includes(t))) return false;
       const s = statoArticolo(a, p[a.id], ia[a.id]);
       if (st === "sotto" && !(s.sotto || s.esaurito)) return false;
       if (st === "esaurito" && !s.esaurito) return false;
       return true;
-    });
+    };
+    const l = miei.filter(trova), altrove = t ? articoli.filter((a) => tipoDi(a) === altro && trova(a)).length : 0;
     $("lista-articoli").innerHTML = l.length ? l.map((a) => {
       const s = statoArticolo(a, p[a.id], ia[a.id]);
       const cls = s.esaurito ? "esaurito" : s.sotto ? "sotto" : "";
@@ -87,11 +98,46 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="dettagli">Reale ${Number(a.quantita) || 0} · Prenotati ${p[a.id] || 0}</div>
         <div class="dettagli">${b}</div></div>
         <div class="qta">${s.disponibili}<small>disponibili</small></div></div>`;
-    }).join("") : '<div class="stato-vuoto">Nessun prodotto.</div>';
-    $("riepilogo-articoli").textContent = `${articoli.length} prodotti · ${pezzi} pezzi in magazzino · ${nSotto} sotto scorta`;
+    }).join("") : `<div class="stato-vuoto">${miei.length ? "Nessun prodotto trovato." : "Nessun prodotto in " + TIPI[magazzino].nome + ".<br />Aggiungili con <b>+ Prodotto</b>, oppure spostali dall'altro magazzino con <b>Sposta prodotti</b>."}</div>`;
+    $("btn-sposta").classList.toggle("nascosto", !isAdmin() || !articoli.length);
+    $("riepilogo-articoli").textContent = `${pezzi} pezzi in magazzino` + (altrove ? ` · ${altrove} ${altrove === 1 ? "trovato" : "trovati"} in ${TIPI[altro].nome}` : "");
   }
   ["input-ricerca-art", "select-stato-art"].forEach((id) => $(id).addEventListener("input", renderMagazzino));
   $("lista-articoli").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) apriArticolo(c.dataset.id); });
+
+  $("scelta-magazzino").addEventListener("click", (e) => { const b = e.target.closest("[data-tipo]"); if (b) { magazzino = b.dataset.tipo; renderMagazzino(); } });
+
+  // Sposta prodotti da un magazzino all'altro
+  $("btn-sposta").addEventListener("click", () => {
+    const da = articoli.some((a) => tipoDi(a) === magazzino) ? magazzino : magazzino === "lievitati" ? "monoporzioni" : "lievitati";
+    $("spo-da").value = da;
+    riempiSposta();
+    $("modale-sposta").classList.remove("nascosto");
+  });
+  const versoSposta = () => ($("spo-da").value === "lievitati" ? "monoporzioni" : "lievitati");
+  const sceltiSposta = () => [...document.querySelectorAll("#spo-lista input:checked")].map((x) => articoli.find((a) => a.id === x.value)).filter(Boolean);
+  function contaSposta() {
+    const n = sceltiSposta().length;
+    $("btn-salva-sposta").disabled = !n;
+    $("btn-salva-sposta").textContent = "Sposta " + (n ? n + " " : "") + "in " + TIPI[versoSposta()].nome;
+  }
+  function riempiSposta() {
+    const l = articoli.filter((a) => tipoDi(a) === $("spo-da").value);
+    $("spo-lista").innerHTML = l.map((a) => `<label class="spunta"><input type="checkbox" value="${esc(a.id)}" />${thumb(a)}<span>${esc(a.nome)}</span></label>`).join("") || '<p class="testo-secondario">Nessun prodotto in questo magazzino.</p>';
+    contaSposta();
+  }
+  $("spo-da").addEventListener("change", riempiSposta);
+  $("spo-lista").addEventListener("change", contaSposta);
+  const chiudiSposta = () => $("modale-sposta").classList.add("nascosto");
+  $("btn-annulla-sposta").addEventListener("click", chiudiSposta);
+  $("form-sposta").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const l = sceltiSposta(), verso = versoSposta();
+    if (!isAdmin() || !l.length) return;
+    $("btn-salva-sposta").disabled = true;
+    try { await spostaArticoli(l, verso); chiudiSposta(); magazzino = verso; renderMagazzino(); }
+    catch (err) { avvisa("Errore: " + err.message); contaSposta(); }
+  });
 
   // ---------- Ordini clienti ----------
   function renderOrdini() {
@@ -112,8 +158,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const cls = o.stato === "ritirato" ? "" : g < 0 ? "esaurito" : g <= 1 ? "sotto" : "";
       return `<div class="card ${cls}" data-id="${esc(o.id)}">
         <div class="info"><div class="titolo">${esc(o.cliente)}</div>
-        <div class="dettagli">${righe.map(([id, q]) => q + "× " + esc(nomeArt(id))).join(", ")}</div>
-        <div class="dettagli">${giro.isPuntoVendita(o) ? "🏪 Punto vendita · " : ""}${modalitaDi(o).icona} ${modalitaDi(o).nome} ${formattaData(o.dataRitiro)} ${b}</div>${o.modalita === "ritiro" ? "" : `<div class="dettagli">${esc(giro.indirizzoOrdine(o))}</div>`}${o.modalita === "spedizione" ? `<div class="dettagli">${esc(testoPallet(palletOrdine(o)))}</div>` : ""}${testoSpedizione(o) ? `<div class="dettagli">${esc(testoSpedizione(o))}</div>` : ""}</div>
+        <div class="dettagli">${esc(merce(o.righe))}</div>
+        <div class="dettagli">${giro.isPuntoVendita(o) ? "🏪 Punto vendita · " : ""}${modalitaDi(o).icona} ${modalitaDi(o).nome} ${formattaData(o.dataRitiro)} ${b}</div>${o.modalita === "ritiro" ? "" : `<div class="dettagli">${esc(giro.indirizzoOrdine(o))}</div>`}${o.modalita === "spedizione" ? `<div class="dettagli">${esc(testoPallet(palletOrdine(o)))}</div>` : ""}${o.modalita === "spedizione" ? `<div class="dettagli">${dividiRighe(o.righe, articoli).map(([t]) => badgeTipo(t)).join("")}${gemello(o) ? "Una delle 2 spedizioni dell'ordine" : ""}</div>` : ""}${testoSpedizione(o) ? `<div class="dettagli">${esc(testoSpedizione(o))}</div>` : ""}</div>
         <div class="qta">${pezzi}<small>pezzi</small></div></div>`;
     }).join("") : '<div class="stato-vuoto">Nessun ordine.</div>';
     const da = ordini.filter((o) => o.stato === "prenotato");
@@ -126,7 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Righe con quantità (ordini clienti)
   function riga(a, disp, val) {
     const pz = perScatola(a);
-    return `<div class="riga-ordine" data-id="${esc(a.id)}" data-pz="${pz}" data-disp="${disp}" data-reale="${Number(a.quantita) || 0}" data-nome="${esc((a.nome || "").toLowerCase())}">
+    return `<div class="riga-ordine" data-id="${esc(a.id)}" data-tipo="${tipoDi(a)}" data-pz="${pz}" data-disp="${disp}" data-reale="${Number(a.quantita) || 0}" data-nome="${esc((a.nome || "").toLowerCase())}">
       ${thumb(a)}<div class="nome">${esc(a.nome)}<small>disponibili: ${disp} pz · ${pz} pz/scatola</small></div>
       <div class="qta-col"><div class="qta-riga"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${val || ""}" placeholder="0" />
       <select class="unita-sel"><option value="pz">pz</option><option value="sc">scatole</option></select></div>
@@ -137,9 +183,30 @@ document.addEventListener("DOMContentLoaded", () => {
     const q = intPos(r.querySelector("input").value);
     return r.querySelector(".unita-sel").value === "sc" ? q * Number(r.dataset.pz) : q;
   }
-  function filtraRighe(contId, testo) {
+  // Mostra solo i prodotti cercati e del magazzino scelto. Le quantità delle righe nascoste restano nell'ordine
+  function filtraRighe(contId, testo, tipo) {
     const t = testo.trim().toLowerCase();
-    document.querySelectorAll("#" + contId + " .riga-ordine[data-id]").forEach((r) => r.classList.toggle("nascosto", !!t && !r.dataset.nome.includes(t)));
+    const righe = [...document.querySelectorAll("#" + contId + " .riga-ordine[data-id]")];
+    righe.forEach((r) => r.classList.toggle("nascosto", (!!t && !r.dataset.nome.includes(t)) || (!!tipo && r.dataset.tipo !== tipo)));
+    // Nasconde il titolo di un magazzino senza risultati
+    document.querySelectorAll("#" + contId + " .titolo-tipo").forEach((h) => {
+      let x = h.nextElementSibling;
+      while (x?.matches(".riga-ordine.nascosto")) x = x.nextElementSibling;
+      h.classList.toggle("nascosto", !x || x.classList.contains("titolo-tipo"));
+    });
+    return !righe.length || righe.some((r) => !r.classList.contains("nascosto"));
+  }
+  function filtraOrdine() {
+    $("ord-nessuno").classList.toggle("nascosto", filtraRighe("ord-righe", $("ord-cerca").value, $("ord-tipo").value));
+    notaNascosti();
+  }
+  // Ricorda le quantità già scritte che il filtro sta nascondendo
+  function notaNascosti() {
+    const n = {};
+    document.querySelectorAll("#ord-righe .riga-ordine.nascosto[data-id]").forEach((r) => { const q = qtaPezzi(r); if (q) n[r.dataset.tipo] = (n[r.dataset.tipo] || 0) + q; });
+    const l = Object.entries(n).map(([t, q]) => TIPI[t].icona + " " + q + " pz di " + TIPI[t].nome.toLowerCase());
+    $("ord-nascosti").classList.toggle("nascosto", !l.length);
+    $("ord-nascosti").textContent = "Nell'ordine ci sono anche, non mostrati qui: " + l.join(", ") + ".";
   }
   function totaleRighe(contId, outId) {
     let tot = 0;
@@ -150,24 +217,40 @@ document.addEventListener("DOMContentLoaded", () => {
       r.querySelector(".conv").textContent = r.querySelector(".unita-sel").value === "sc" && q ? "= " + q + " pz" : "";
     });
     $(outId).textContent = "Totale: " + tot + " pezzi";
+    notaNascosti();
     aggiornaPallet();
   }
 
-  const palletOrdine = (o) => calcolaPallet(scatoleOrdine(o.righe, articoli), pedanaDi(o));
+  // Righe di prodotti con il titolo del loro magazzino
+  const titoloTipo = (t) => `<h3 class="sezione titolo-tipo ${t}">${TIPI[t].icona} ${nomeTipo(t)}</h3>`;
+  const perMagazzino = (l, disegna) => Object.keys(TIPI).map((t) => {
+    const suoi = l.filter((a) => tipoDi(a) === t);
+    return suoi.length ? titoloTipo(t) + suoi.map(disegna).join("") : "";
+  }).join("");
+  const palletOrdine = (o) => palletPerTipo(o.righe, articoli, pedanaDi(o));
   const pedanaScritta = () => { const v = Number($("ord-pedana").value); return $("ord-pedana").value !== "" && v >= 0 && v <= 60 ? v : PALLET.pedana; };
-  function scatoleScritte() {
+  function righeScritte() {
     let righe = editOrd?.righe;
     const campi = [...document.querySelectorAll("#ord-righe .riga-ordine[data-id]")];
     if (campi.length) righe = Object.fromEntries(campi.map((r) => [r.dataset.id, qtaPezzi(r)]));
-    return scatoleOrdine(righe, articoli);
+    return righe;
   }
   function aggiornaPallet() {
-    const sc = scatoleScritte(), l = calcolaPallet(sc, pedanaScritta());
-    $("ord-pallet").innerHTML = !sc ? '<p class="testo-secondario">Scrivi le quantità dei prodotti: qui compare l\'altezza del collo.</p>'
-      : `<p class="testo-secondario">${scatoleTesto(sc)} · ${l.length} pallet ${PALLET.base} cm</p>` + l.map((p, i) => {
-        const ultimo = p.scatole % PALLET.perStrato;
-        return `<div class="pallet"><div>${l.length > 1 ? "<b>Pallet " + (i + 1) + "</b> · " : ""}${scatoleTesto(p.scatole)}, ${p.strati} ${p.strati === 1 ? "strato" : "strati"}${ultimo ? " (l'ultimo con " + ultimo + ")" : ""}</div><strong>${cm(p.altezza)}<small>altezza totale</small></strong></div>`;
+    const parti = dividiRighe(righeScritte(), articoli), tipi = parti.map(([t]) => t), spedizione = $("ord-modalita").value === "spedizione";
+    const misto = tipi.length > 1;
+    $("etichetta-corriere").textContent = tipi.length ? TIPI[tipi[0]].corriere : "Corriere";
+    $("ord-misto").classList.toggle("nascosto", !misto || !spedizione);
+    $("ord-misto").textContent = !editOrd ? "Le monoporzioni viaggiano a -18 °C, i lievitati con un corriere normale. Quando salvi, l'ordine diventa due spedizioni separate, ognuna con il suo corriere. Quello scritto qui sotto vale per le monoporzioni."
+      : editOrd.stato !== "ritirato" ? "Qui ci sono monoporzioni e lievitati, che viaggiano separati. Quando l'admin salva l'ordine, diventa due spedizioni." : "Questo ordine conteneva monoporzioni e lievitati.";
+    const l = palletPerTipo(righeScritte(), articoli, pedanaScritta());
+    $("ord-pallet").innerHTML = !l.length ? '<p class="testo-secondario">Scrivi le quantità dei prodotti: qui compare l\'altezza del collo.</p>'
+      : parti.map(([t]) => {
+        const suoi = l.filter((p) => p.tipo === t);
+        return `<p class="testo-secondario">${badgeTipo(t)} ${scatoleTesto(suoi.reduce((n, p) => n + p.scatole, 0))} · ${suoi.length} pallet ${PALLET.base} cm</p>` + suoi.map((p) => {
+        const ultimo = p.scatole % SCATOLE[t].perStrato;
+        return `<div class="pallet"><div>${p.di > 1 ? "<b>Pallet " + p.num + "</b> · " : ""}${scatoleTesto(p.scatole)}, ${p.strati} ${SCATOLE[t].strato[p.strati === 1 ? 0 : 1]}${ultimo ? " (l'ultimo con " + ultimo + ")" : ""}</div><strong>${cm(p.altezza)}<small>altezza totale</small></strong></div>`;
       }).join("");
+    }).join("");
   }
   $("ord-pedana").addEventListener("input", aggiornaPallet);
 
@@ -181,7 +264,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const erroreCartello = (e) => avvisa(e.code === "permission-denied" ? "Non riesco a leggere il mittente: l'admin deve aggiornare le regole in Firebase." : "Errore: " + e.message);
   $("btn-cartello").addEventListener("click", async () => {
     const v = (id) => $(id).value.trim(), b = $("btn-cartello");
-    const dati = { cliente: v("ord-cliente"), telefono: v("ord-telefono"), indirizzo: v("ord-indirizzo"), corriere: v("ord-corriere"), tracking: v("ord-tracking"), pallet: calcolaPallet(scatoleScritte(), pedanaScritta()) };
+    const dati = { cliente: v("ord-cliente"), telefono: v("ord-telefono"), indirizzo: v("ord-indirizzo"), pallet: palletPerTipo(righeScritte(), articoli, pedanaScritta()) };
+    // In un ordine misto il corriere scritto è quello delle monoporzioni
+    dati.pallet.forEach((p) => { if (p.tipo === dati.pallet[0].tipo) Object.assign(p, { corriere: v("ord-corriere"), tracking: v("ord-tracking") }); });
     const manca = [[dati.cliente, "il cliente"], [dati.indirizzo, "l'indirizzo di spedizione"], [dati.pallet.length, "le quantità dei prodotti"]].filter(([x]) => !x).map(([, t]) => t);
     if (manca.length) { avvisa("Per il cartello manca: " + manca.join(", ") + "."); return; }
     const giorno = $("ord-data").value || oggiISO();
@@ -203,10 +288,10 @@ document.addEventListener("DOMContentLoaded", () => {
     $("etichetta-indirizzo").textContent = m === "spedizione" ? "Indirizzo di spedizione" : "Indirizzo di consegna";
     $("etichetta-data").textContent = m === "spedizione" ? "Giorno in cui parte" : "Data";
   }
-  $("ord-modalita").addEventListener("change", aggiornaModalita);
+  $("ord-modalita").addEventListener("change", () => { aggiornaModalita(); aggiornaPallet(); });
   $("ord-righe").addEventListener("input", () => totaleRighe("ord-righe", "ord-totale"));
   $("ord-righe").addEventListener("change", () => totaleRighe("ord-righe", "ord-totale"));
-  $("ord-cerca").addEventListener("input", () => filtraRighe("ord-righe", $("ord-cerca").value));
+  ["ord-cerca", "ord-tipo"].forEach((id) => $(id).addEventListener("input", filtraOrdine));
 
   function apriOrdine(id) {
     editOrd = id ? ordini.find((x) => x.id === id) : null;
@@ -215,6 +300,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const ritirato = o?.stato === "ritirato";
     const bloccato = ritirato || (o ? !w : !puoCaricareOrdini());
     const p = prenotati();
+    // Una spedizione già divisa contiene solo i prodotti del suo magazzino: gli altri si cambiano nell'altra
+    const altra = gemello(o), suoi = dividiRighe(o?.righe, articoli).map(([t]) => t);
+    const ordinabili = altra ? articoli.filter((a) => suoi.includes(tipoDi(a))) : articoli;
+    $("ord-gemello").classList.toggle("nascosto", !altra);
+    $("ord-gemello").innerHTML = altra ? `<p>Questo ordine parte in 2 spedizioni. Qui vedi ${suoi.map((t) => TIPI[t].nome.toLowerCase()).join(" e ")}; l'altra ${altra.stato === "ritirato" ? "è già partita" : "è ancora da spedire"}.</p><button type="button" class="link-btn">Apri l'altra spedizione</button>` : "";
+    if (altra) $("ord-gemello").querySelector("button").addEventListener("click", () => apriOrdine(altra.id));
     $("modale-titolo-ordine").textContent = o ? "Ordine di " + o.cliente : "Nuovo ordine cliente";
     $("ord-cliente").value = o?.cliente || "";
     $("ord-telefono").value = o?.telefono || "";
@@ -224,17 +315,19 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ord-corriere").value = o?.corriere || "";
     $("ord-pedana").value = pedanaDi(o);
     $("ord-tracking").value = o?.tracking || "";
-    $("ord-cerca").value = "";
+    $("ord-cerca").value = $("ord-tipo").value = "";
+    $("ord-tipo").classList.toggle("nascosto", !!altra); // una spedizione già divisa ha un magazzino solo
     aggiornaModalita();
     $("ord-note").value = o?.note || "";
     $("campo-cerca").classList.toggle("nascosto", bloccato);
     $("ord-righe").innerHTML = bloccato
-      ? '<h3 class="sezione">Prodotti</h3>' + Object.entries(o?.righe || {}).filter(([, q]) => q > 0).map(([id, q]) => `<div class="riga-ordine letta">${thumb(articoli.find((a) => a.id === id))}<div class="nome">${esc(nomeArt(id))}</div><b>${Number(q)} pz</b></div>`).join("")
-      : articoli.length ? articoli.map((a) => {
+      ? '<h3 class="sezione">Prodotti</h3>' + dividiRighe(o?.righe, articoli).map(([t, r]) => titoloTipo(t) + Object.entries(r).map(([id, q]) => `<div class="riga-ordine letta">${thumb(articoli.find((a) => a.id === id))}<div class="nome">${esc(nomeArt(id))}</div><b>${Number(q)} pz</b></div>`).join("")).join("")
+      : articoli.length ? perMagazzino(ordinabili, (a) => {
         const mio = o ? Number(o.righe?.[a.id]) || 0 : 0;
         return riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0) + mio, mio);
-      }).join("") : '<div class="stato-vuoto">Non ci sono ancora prodotti nel Magazzino.</div>';
-    document.querySelectorAll("#form-ordine input, #form-ordine textarea, #form-ordine select").forEach((x) => { if (x.id !== "ord-cerca") x.disabled = bloccato; });
+      }) : '<div class="stato-vuoto">Non ci sono ancora prodotti nel Magazzino.</div>';
+    document.querySelectorAll("#form-ordine input, #form-ordine textarea, #form-ordine select").forEach((x) => { if (!["ord-cerca", "ord-tipo"].includes(x.id)) x.disabled = bloccato; });
+    filtraOrdine();
     $("btn-salva-ordine").classList.toggle("nascosto", bloccato);
     $("btn-mittente").classList.toggle("nascosto", !w);
     const ex = $("ord-azioni-extra");
@@ -247,7 +340,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Il pacco lo può segnare come spedito anche la segreteria
     if (o?.modalita === "spedizione" && puoCaricareOrdini()) {
       add(ritirato ? "✏️ Cambia corriere o numero di spedizione" : MODALITA.spedizione.tasto, ritirato ? "btn-secondario" : "btn-primario", async () => {
-        const sp = await chiediSpedizione($("ord-corriere").value, $("ord-tracking").value, ritirato ? "Salva" : "Segna spedito");
+        const sp = await chiediSpedizione($("ord-corriere").value, $("ord-tracking").value, ritirato ? "Salva" : "Segna spedito", TIPI[dividiRighe(o.righe, articoli)[0]?.[0] || "monoporzioni"].corriere);
         if (!sp) return;
         try {
           if (ritirato) await salvaSpedizione(o, sp); else await cambiaStatoOrdine(o, "ritirato", esistenti(), sp);
@@ -263,7 +356,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try { await cambiaStatoOrdine(o, "prenotato", esistenti()); chiudiOrdine(); } catch (e) { avvisa("Errore: " + e.message); }
       });
       add("Elimina ordine", "btn-pericolo", async () => {
-        const avv = ritirato ? "\nAttenzione: è già evaso, il magazzino NON viene ripristinato." : "";
+        const avv = (altra ? "\nElimini solo questa spedizione, l'altra resta." : "") + (ritirato ? "\nAttenzione: è già evaso, il magazzino NON viene ripristinato." : "");
         if (!await chiedi("Eliminare l'ordine di " + o.cliente + "?" + avv)) return;
         try { await eliminaOrdine(o); chiudiOrdine(); } catch (e) { avvisa("Errore: " + e.message); }
       });
@@ -298,6 +391,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (eccesso.length && !await chiedi("In magazzino non bastano: " + eccesso.join(", ") + ".\nSalvando l'ordine, i pezzi mancanti vanno tra i prodotti da riordinare da Monoart.", "Salva l'ordine", "Torna indietro")) return;
     const extra = giro.datiOrdine();
     if (!extra) return;
+    // Con il corriere, monoporzioni e lievitati partono separati
+    const parti = $("ord-modalita").value === "spedizione" ? dividiRighe(righe, articoli) : [];
+    if (parti.length > 1 && !await chiedi("Monoporzioni e lievitati viaggiano con corrieri diversi.\nSalvo l'ordine come due spedizioni separate, collegate tra loro:\n" + parti.map(([t, r]) => TIPI[t].icona + " " + TIPI[t].nome + ": " + elencoRighe(r)).join("\n"), "Salva 2 spedizioni", "Torna indietro")) return;
     const b = $("btn-salva-ordine");
     b.disabled = true;
     try {
@@ -313,7 +409,7 @@ document.addEventListener("DOMContentLoaded", () => {
         note: $("ord-note").value.trim(),
         ...extra,
         righe
-      });
+      }, parti.length > 1 ? parti : null);
       chiudiOrdine();
     } catch (err) { avvisa("Errore nel salvataggio: " + err.message); }
     b.disabled = false;
@@ -384,6 +480,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("modale-titolo-articolo").textContent = a ? a.nome : "Nuovo prodotto";
     $("art-nome").value = a?.nome || "";
     $("art-codice").value = a?.codice || "";
+    $("art-tipo").value = a ? tipoDi(a) : magazzino;
     $("art-perscatola").value = a ? perScatola(a) : 0;
     $("art-quantita").value = Number(a?.quantita) || 0;
     const pzA = a ? perScatola(a) : 1;
@@ -392,7 +489,7 @@ document.addEventListener("DOMContentLoaded", () => {
     aggiornaTotaliArt();
     $("art-note").value = a?.note || "";
     fotoCorrente = a?.foto || null;
-    document.querySelectorAll("#form-articolo input, #form-articolo textarea").forEach((x) => (x.disabled = !w));
+    document.querySelectorAll("#form-articolo input, #form-articolo textarea, #form-articolo select").forEach((x) => (x.disabled = !w));
     $("btn-salva-articolo").classList.toggle("nascosto", !w);
     mostraFoto();
     const ex = $("art-azioni-extra");
@@ -475,6 +572,7 @@ document.addEventListener("DOMContentLoaded", () => {
       await salvaArticolo(editArt?.id || null, {
         nome: $("art-nome").value.trim(),
         codice: $("art-codice").value.trim(),
+        tipo: $("art-tipo").value,
         perScatola: pzS,
         quantita: Math.floor(Number($("art-quantita").value) || 0),
         scortaMinima: sc === "" ? null : intPos(sc) * pzS,
@@ -504,7 +602,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (i === 0 && /^(nome|prodotto)/i.test(nome) && isNaN(pz)) return; // riga di intestazione
       if (!(pz > 0)) { out.errori.push(nome); return; }
       out.push({
-        nome, codice: (c[4] || "").trim(),
+        nome, tipo: $("imp-tipo").value, codice: (c[4] || "").trim(),
         perScatola: pz,
         scortaMinima: isNaN(min) || min < 0 ? null : min * pz,
         scortaObiettivo: ob > 0 ? ob * pz : null,
@@ -514,7 +612,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     return out;
   }
-  $("btn-importa").addEventListener("click", () => { $("imp-testo").value = ""; $("imp-esito").textContent = ""; $("modale-import").classList.remove("nascosto"); });
+  $("btn-importa").addEventListener("click", () => { $("imp-testo").value = ""; $("imp-esito").textContent = ""; $("imp-tipo").value = magazzino; $("modale-import").classList.remove("nascosto"); });
   $("btn-annulla-import").addEventListener("click", () => $("modale-import").classList.add("nascosto"));
   $("form-import").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -537,7 +635,7 @@ document.addEventListener("DOMContentLoaded", () => {
     b.disabled = true;
     try {
       await importaArticoli(nuovi);
-      $("imp-esito").textContent = "Importati " + nuovi.length + " prodotti" + (saltati ? ", saltati " + saltati + " già presenti." : ".");
+      $("imp-esito").textContent = "Importati " + nuovi.length + " prodotti in " + TIPI[$("imp-tipo").value].nome + (saltati ? ", saltati " + saltati + " già presenti." : ".");
       $("imp-testo").value = "";
     } catch (err) { avvisa("Errore nell'importazione: " + err.message); }
     b.disabled = false;
@@ -550,7 +648,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const righe = Object.entries(v.righe || {}).filter(([, q]) => q > 0);
       const pz = righe.reduce((s, [, q]) => s + Number(q), 0);
       return `<div class="card" data-id="${esc(v.id)}"><div class="info">
-        <div class="titolo">${righe.map(([id, q]) => q + "× " + esc(nomeArt(id))).join(", ")}</div>
+        <div class="titolo">${esc(merce(v.righe))}</div>
         <div class="dettagli">${formattaData(v.data)}${v.note ? " · " + esc(v.note) : ""}</div></div>
         <div class="qta">${pz}<small>pezzi</small></div></div>`;
     }).join("") : '<div class="stato-vuoto">Nessuna vendita registrata.</div>';
@@ -566,13 +664,13 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("vend-righe").addEventListener("input", () => totaleRighe("vend-righe", "vend-totale"));
   $("vend-righe").addEventListener("change", () => totaleRighe("vend-righe", "vend-totale"));
-  $("vend-cerca").addEventListener("input", () => filtraRighe("vend-righe", $("vend-cerca").value));
+  $("vend-cerca").addEventListener("input", () => filtraRighe("vend-righe", $("vend-cerca").value, ""));
   $("fab-vendita").addEventListener("click", () => {
     const p = prenotati();
     $("vend-data").value = oggiISO();
     $("vend-note").value = "";
     $("vend-cerca").value = "";
-    $("vend-righe").innerHTML = articoli.length ? articoli.map((a) => riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0), 0)).join("") : '<div class="stato-vuoto">Aggiungi prima i prodotti.</div>';
+    $("vend-righe").innerHTML = articoli.length ? perMagazzino(articoli, (a) => riga(a, (Number(a.quantita) || 0) - (p[a.id] || 0), 0)) : '<div class="stato-vuoto">Aggiungi prima i prodotti.</div>';
     totaleRighe("vend-righe", "vend-totale");
     $("modale-vendita").classList.remove("nascosto");
   });
@@ -610,7 +708,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const l = articoli.filter((a) => tutti || statoArticolo(a, p[a.id] || 0, ia[a.id] || 0).daRiordinare);
     const nDa = articoli.filter((a) => statoArticolo(a, p[a.id] || 0, ia[a.id] || 0).daRiordinare).length;
     $("riepilogo-forn").textContent = nDa + " prodotti da riordinare (contando quanto è già in arrivo)";
-    lista.innerHTML = l.length ? l.map((a) => {
+    lista.innerHTML = l.length ? perMagazzino(l, (a) => {
       const s = statoArticolo(a, p[a.id] || 0, ia[a.id] || 0);
       const sugg = s.daRiordinare ? scatoleSuggerite(a, p[a.id] || 0, ia[a.id] || 0) : "";
       const val = bozza[a.id] !== undefined ? bozza[a.id] : sugg;
@@ -620,25 +718,36 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="nome">${esc(a.nome)}<small>Disp. ${s.disponibili} pz · in arrivo ${ia[a.id] || 0} pz · min ${min} · ${pz} pz/scatola</small></div>
         <div style="text-align:right"><input type="number" class="qty-input" min="0" step="1" inputmode="numeric" value="${val === "" ? "" : esc(val)}" placeholder="0" />
         <span class="piccolo-pz">scatole = <b class="pz-tot">${(Number(val) || 0) * pz}</b> pz</span></div></div>`;
-    }).join("") : '<div class="stato-vuoto">Niente da riordinare ✅</div>';
+    }) : '<div class="stato-vuoto">Niente da riordinare ✅</div>';
     aggiornaLimite();
   }
   $("chk-tutti-forn").addEventListener("change", renderForn);
-  function totaleScatoleBozza() {
-    let t = 0;
-    document.querySelectorAll("#lista-riordino .riga-ordine input").forEach((i) => { t += intPos(i.value); });
-    return t;
-  }
+  // Scatole divise per magazzino: { monoporzioni: 8, lievitati: 3 }. coppie: [[artId, scatole], ...]
+  const scatolePerTipo = (coppie) => {
+    const n = { monoporzioni: 0, lievitati: 0 };
+    coppie.forEach(([id, s]) => { n[tipoDi(articoli.find((a) => a.id === id))] += s; });
+    return n;
+  };
+  // Prodotti di un ordine a Monoart con il titolo del loro magazzino. righe: { artId: ... }
+  const righePerMagazzino = (righe, disegna) => Object.keys(TIPI).map((t) => {
+    const sue = Object.entries(righe || {}).filter(([id]) => tipoDi(articoli.find((a) => a.id === id)) === t);
+    return sue.length ? titoloTipo(t) + sue.map(([id, r]) => disegna(id, r)).join("") : "";
+  }).join("");
+  const scatoleBozza = () => scatolePerTipo([...document.querySelectorAll("#lista-riordino .riga-ordine")].map((r) => [r.dataset.id, intPos(r.querySelector("input").value)]));
   // scatole già ordinate a Monoart e non ancora arrivate
-  const scatoleInOrdine = () => ordForn.filter((o) => o.stato === "inviato").reduce((s, o) => s + totaleMancanti(o), 0);
-  const testoPedana = (gia, t, tot, e1, e2) => "Totale: " + gia + " " + e1 + " + " + t + " " + e2 + " = " + tot + " scatole" + (tot ? " · " + testoPallet(calcolaPallet(tot, PALLET.pedana)) : "");
+  const scatoleInOrdine = (escluso) => scatolePerTipo(ordForn.filter((o) => o.stato === "inviato" && o.id !== escluso)
+    .flatMap((o) => Object.keys(o.righe || {}).map((id) => [id, scatoleMancanti(o, id)])));
+  // Monoporzioni e lievitati viaggiano su pallet diversi: un totale per ognuno, in evidenza se serve più di un pallet
+  function mostraPedane(el, gia, ora, e1, e2) {
+    el.innerHTML = Object.keys(TIPI).filter((t) => gia[t] + ora[t]).map((t) => {
+      const tot = gia[t] + ora[t], l = calcolaPallet(tot, PALLET.pedana, t);
+      return `<div class="pedana-tipo${l.length > 1 ? " oltre" : ""}">${TIPI[t].icona} ${TIPI[t].nome}: ${gia[t]} ${e1} + ${ora[t]} ${e2} = ${scatoleTesto(tot)} · ${testoPallet(l)}</div>`;
+    }).join("") || "Totale: 0 scatole";
+  }
   function aggiornaLimite() {
-    const t = totaleScatoleBozza(), el = $("forn-limite"), gia = scatoleInOrdine(), tot = gia + t, over = tot > MAX_SCATOLE_ORDINE;
-    el.textContent = testoPedana(gia, t, tot, "già in ordine", "di questo ordine");
-    el.style.color = over ? "#b26a00" : "";
-    el.style.fontWeight = over ? "700" : "";
-    aggiornaBottoneOrdine(t);
-    return t;
+    const ora = scatoleBozza();
+    mostraPedane($("forn-limite"), scatoleInOrdine(), ora, "già in ordine", "di questo ordine");
+    aggiornaBottoneOrdine(ora.monoporzioni + ora.lievitati);
   }
   // arancio = ordine da creare, verde = ordine creato (in attesa di arrivo), grigio = niente da ordinare
   function aggiornaBottoneOrdine(t) {
@@ -671,7 +780,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return `<div class="card ${o.stato === "inviato" ? "sotto" : ""}" data-id="${esc(o.id)}"><div class="info">
         <div class="titolo">Ordine del ${formattaData(o.data)}</div>
         <div class="dettagli">${righe.length} prodotti · ${sc} scatole · ${pz} pezzi</div>
-        <div class="dettagli">${b}</div></div></div>`;
+        <div class="dettagli">${b}${Object.keys(TIPI).filter((t) => Object.keys(o.righe || {}).some((id) => tipoDi(articoli.find((a) => a.id === id)) === t)).map(badgeTipo).join("")}</div></div></div>`;
     }).join("") : '<div class="stato-vuoto">Nessun ordine a fornitore.</div>';
   }
   $("lista-forn").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) apriForn(c.dataset.id); });
@@ -687,11 +796,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!of) return;
     const w = puoRicevere(), arrivato = of.stato === "arrivato", haRic = totaleRicevute(of) > 0;
     $("forn-titolo").textContent = "Ordine a fornitore (Monoart) del " + formattaData(of.data);
-    $("forn-totale").textContent = ""; $("forn-totale").style.color = ""; $("forn-totale").style.fontWeight = "";
+    $("forn-totale").textContent = "";
     $("forn-righe").innerHTML = (arrivato
       ? '<p class="testo-secondario" style="margin-bottom:8px">' + (of.chiusoParziale ? "Chiuso con arrivo parziale: la merce mancante non è più attesa." : "Ricevuto e caricato in magazzino.") + "</p>"
       : '<p class="testo-secondario" style="margin-bottom:8px">Scrivi le scatole arrivate <b>adesso</b> (di base quelle ancora attese). Se ne arrivano meno, l\'ordine resta aperto con il resto.</p>') +
-      Object.entries(of.righe || {}).map(([artId, r]) => {
+      righePerMagazzino(of.righe, (artId, r) => {
         const p = Number(r.p) || 1, ord = Number(r.s) || 0, ric = Number(of.ricevute?.[artId]) || 0, man = scatoleMancanti(of, artId);
         const sotto = arrivato ? `ordinate ${ord} · ricevute ${ric} scatole × ${p} pz` : `ordinate ${ord} · già ricevute ${ric} · mancano ${man} (× ${p} pz)`;
         const inp = arrivato
@@ -700,7 +809,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return `<div class="riga-ordine" data-id="${esc(artId)}" data-pz="${p}">
           <div class="nome">${esc(r.n || nomeArt(artId))}<small>${sotto}</small></div>
           <div style="text-align:right">${inp}</div></div>`;
-      }).join("") + (of.note ? `<p class="testo-secondario">Note: ${esc(of.note)}</p>` : "");
+      }) + (of.note ? `<p class="testo-secondario">Note: ${esc(of.note)}</p>` : "");
     $("forn-azioni").innerHTML = "";
     if (w && !arrivato) aggiungiAzione("✅ Conferma arrivo (carica in magazzino)", "btn-primario", async () => {
       const ricevute = {};
@@ -748,12 +857,12 @@ document.addEventListener("DOMContentLoaded", () => {
       <span class="piccolo-pz">scatole = <b class="pz-tot">${s * p}</b> pz${ricevuteDi(artId) ? " · già ricevute " + ricevuteDi(artId) : ""}</span></div></div>`;
   }
   function apriModificaForn(of) {
-    const altre = ordForn.filter((o) => o.stato === "inviato" && o.id !== of.id).reduce((s, o) => s + totaleMancanti(o), 0);
+    const altre = scatoleInOrdine(of.id);
     ricevuteMod = of.ricevute || {};
     $("forn-titolo").textContent = "Modifica ordine a fornitore del " + formattaData(of.data);
     const righeEl = $("forn-righe");
     righeEl.innerHTML = '<p class="testo-secondario" style="margin-bottom:8px">Cambia le scatole ordinate (0 = toglie il prodotto dall\'ordine).</p>' +
-      Object.entries(of.righe || {}).map(([id, r]) => rigaModForn(id, r)).join("") +
+      righePerMagazzino(of.righe, rigaModForn) +
       '<div class="campo" style="margin-top:10px"><label for="forn-agg">Aggiungi un prodotto</label><select id="forn-agg"></select></div>' +
       '<div class="campo"><label for="forn-note-mod">Note</label><input type="text" id="forn-note-mod" /></div>';
     $("forn-note-mod").value = of.note || "";
@@ -764,24 +873,23 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     riempi();
     const conta = () => {
-      let t = 0;
-      righeEl.querySelectorAll(".riga-ordine").forEach((r) => {
+      const mancano = [...righeEl.querySelectorAll(".riga-ordine")].map((r) => {
         const s = intPos(r.querySelector("input").value);
-        t += Math.max(0, s - ricevuteDi(r.dataset.id));
         r.querySelector(".pz-tot").textContent = s * Number(r.dataset.p);
+        return [r.dataset.id, Math.max(0, s - ricevuteDi(r.dataset.id))];
       });
-      const tot = t + altre, el = $("forn-totale");
-      el.textContent = testoPedana(altre, t, tot, "altri ordini", "ancora da ricevere di questo");
-      el.style.color = tot > MAX_SCATOLE_ORDINE ? "#b26a00" : "";
-      el.style.fontWeight = tot > MAX_SCATOLE_ORDINE ? "700" : "";
+      mostraPedane($("forn-totale"), altre, scatolePerTipo(mancano), "di altri ordini", "ancora da ricevere di questo");
     };
     righeEl.addEventListener("input", conta);
     sel.addEventListener("change", () => {
       const a = articoli.find((x) => x.id === sel.value);
       if (!a) return;
-      const tmp = document.createElement("div");
-      tmp.innerHTML = rigaModForn(a.id, { s: 1, p: perScatola(a), n: a.nome, c: a.codice || "" });
-      righeEl.insertBefore(tmp.firstElementChild, sel.closest(".campo"));
+      const tmp = document.createElement("div"), titolo = righeEl.querySelector(".titolo-tipo." + tipoDi(a));
+      tmp.innerHTML = (titolo ? "" : titoloTipo(tipoDi(a))) + rigaModForn(a.id, { s: 1, p: perScatola(a), n: a.nome, c: a.codice || "" });
+      // In fondo ai prodotti del suo magazzino
+      let dopo = titolo ? titolo.nextElementSibling : sel.closest(".campo");
+      while (dopo.matches(".riga-ordine")) dopo = dopo.nextElementSibling;
+      dopo.before(...tmp.children);
       riempi(); conta();
     });
     conta();
@@ -793,7 +901,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (s > 0) righe[r.dataset.id] = { s, p: Number(r.dataset.p) || 1, n: r.dataset.n, c: r.dataset.c };
       });
       if (!Object.keys(righe).length) { avvisa("L'ordine deve avere almeno un prodotto. Per cancellarlo usa Elimina ordine."); return; }
-      try { await modificaOrdineForn(of.id, righe, $("forn-note-mod").value.trim(), altre); chiudiForn(); }
+      try { await modificaOrdineForn(of.id, righe, $("forn-note-mod").value.trim()); chiudiForn(); }
       catch (e) { avvisa(e.message); }
     });
     aggiungiAzione("Annulla", "btn-secondario", () => apriForn(of.id));
@@ -810,13 +918,16 @@ document.addEventListener("DOMContentLoaded", () => {
       if (s > 0 && a) righe[a.id] = { s, p: perScatola(a), n: a.nome, c: a.codice || "" };
     });
     if (!Object.keys(righe).length) { avvisa("Scrivi almeno una scatola da ordinare."); return; }
-    const totSc = Object.values(righe).reduce((t, r) => t + r.s, 0), gia = scatoleInOrdine();
+    const gia = scatoleInOrdine(), ora = scatoleBozza();
+    // Avvisa se, con quello che è già in arrivo, un magazzino ha bisogno di più di un pallet
+    const oltre = Object.keys(TIPI).map((t) => [t, gia[t] + ora[t]]).filter(([t, n]) => ora[t] && calcolaPallet(n, PALLET.pedana, t).length > 1)
+      .map(([t, n]) => "\n" + TIPI[t].icona + " " + TIPI[t].nome + ": con quelle già in arrivo sono " + n + " scatole, servono " + calcolaPallet(n, PALLET.pedana, t).length + " pallet.").join("");
     const pezzi = Object.values(righe).reduce((t, r) => t + r.s * r.p, 0);
-    if (!await chiedi("Creo l'ordine a fornitore (Monoart): " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?" + (gia + totSc > MAX_SCATOLE_ORDINE ? "\nCon le " + (gia + totSc) + " scatole totali servono " + calcolaPallet(gia + totSc, PALLET.pedana).length + " pallet." : ""), "Crea ordine", "Annulla")) return;
+    if (!await chiedi("Creo l'ordine a fornitore (Monoart): " + Object.keys(righe).length + " prodotti, " + pezzi + " pezzi?" + oltre, "Crea ordine", "Annulla")) return;
     const b = $("btn-crea-ordine-forn");
     b.disabled = true;
     try {
-      await creaOrdineForn(oggiISO(), righe, $("forn-note").value.trim(), gia);
+      await creaOrdineForn(oggiISO(), righe, $("forn-note").value.trim());
       bozza = {};
       $("forn-note").value = "";
     } catch (err) { avvisa("Errore nel salvataggio dell'ordine: " + err.message); b.disabled = false; return; }
@@ -1014,6 +1125,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     doc.save(nome);
   }
+  // Riga di titolo di un magazzino dentro una tabella PDF
+  const rigaTipo = (t, colonne) => [{ content: nomeTipo(t), colSpan: colonne, styles: { fontStyle: "bold", halign: "left", fillColor: [227, 237, 247], textColor: 20 } }];
+  // Righe di tabella divise per magazzino. l: [{ id, ... }]
+  const tabellaPerTipo = (l, colonne, disegna) => Object.keys(TIPI).flatMap((t) => {
+    const sue = l.filter((x) => tipoDi(articoli.find((a) => a.id === x.id)) === t);
+    return sue.length ? [rigaTipo(t, colonne), ...sue.map(disegna)] : [];
+  });
   const testaDx = (indici) => (d) => { if (d.section === "head" && indici.includes(d.column.index)) d.cell.styles.halign = "right"; };
 
   async function pdfOrdineForn(of) {
@@ -1023,9 +1141,9 @@ document.addEventListener("DOMContentLoaded", () => {
     doc.text("Ordine a fornitore - Monoart", 14, 16);
     doc.setFontSize(11);
     doc.text("Data: " + formattaData(of.data), 14, 24);
-    const righe = Object.values(of.righe || {}).sort((a, b) => (a.n || "").localeCompare(b.n || ""));
+    const righe = Object.entries(of.righe || {}).map(([id, r]) => ({ id, ...r })).sort((a, b) => (a.n || "").localeCompare(b.n || ""));
     let tS = 0, tP = 0;
-    const body = righe.map((r) => {
+    const body = tabellaPerTipo(righe, 5, (r) => {
       const s = Number(r.s) || 0, p = Number(r.p) || 1;
       tS += s; tP += s * p;
       return [r.n || "", r.c || "", s, p, s * p];
@@ -1062,23 +1180,24 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.text("Riepilogo merce in ordine al fornitore (Monoart)", 14, 16);
       doc.setFontSize(11);
       doc.text("Al " + formattaData(oggiISO()) + " - " + aperti.length + " ordini in attesa di arrivo", 14, 24);
-      const totScat = scatoleInOrdine();
-      doc.text("Scatole in ordine: " + totScat + " - " + testoPallet(calcolaPallet(totScat, PALLET.pedana)), 14, 30);
+      const inOrdine = Object.entries(scatoleInOrdine()).filter(([, n]) => n);
+      inOrdine.forEach(([t, n], i) => doc.text(nomeTipo(t) + ": " + scatoleTesto(n) + " - " + testoPallet(calcolaPallet(n, PALLET.pedana, t)), 14, 30 + i * 6, { maxWidth: 182 }));
+      const inizio = 33 + inOrdine.length * 6;
       const tot = {};
       aperti.forEach((o) => Object.entries(o.righe || {}).forEach(([id, r]) => {
         const s = scatoleMancanti(o, id), p = Number(r.p) || 1;
         if (!s) return;
-        const t = tot[id] || (tot[id] = { n: r.n || "", c: r.c || "", s: 0, p, pz: 0 });
+        const t = tot[id] || (tot[id] = { id, n: r.n || "", c: r.c || "", s: 0, p, pz: 0 });
         t.s += s; t.pz += s * p;
       }));
       const prodotti = Object.values(tot).sort((x, y) => x.n.localeCompare(y.n));
       let tS = 0, tP = 0;
-      const body = prodotti.map((t) => { tS += t.s; tP += t.pz; return [t.n, t.c, t.s, t.p, t.pz]; });
+      const body = tabellaPerTipo(prodotti, 5, (t) => { tS += t.s; tP += t.pz; return [t.n, t.c, t.s, t.p, t.pz]; });
       body.push(["TOTALE", "", tS, "", tP]);
       doc.setFontSize(13);
-      doc.text("Totale per prodotto", 14, 39);
+      doc.text("Totale per prodotto", 14, inizio);
       doc.autoTable({
-        startY: 42,
+        startY: inizio + 3,
         head: [["Prodotto", "Codice", "Scatole", "Pezzi per scatola", "Pezzi totali"]],
         body,
         styles: { fontSize: 10 },
@@ -1093,10 +1212,11 @@ document.addEventListener("DOMContentLoaded", () => {
       doc.setFontSize(13);
       doc.text("Dettaglio ordini", 14, y);
       const det = aperti.map((o) => {
-        const righe = Object.entries(o.righe || {}).map(([id, r]) => ({ n: r.n, p: Number(r.p) || 1, s: scatoleMancanti(o, id) })).filter((r) => r.s > 0).sort((x, z) => (x.n || "").localeCompare(z.n || ""));
+        const righe = Object.entries(o.righe || {}).map(([id, r]) => ({ id, n: r.n, p: Number(r.p) || 1, s: scatoleMancanti(o, id) })).filter((r) => r.s > 0).sort((x, z) => (x.n || "").localeCompare(z.n || ""));
         const sc = righe.reduce((s, r) => s + r.s, 0);
         const pz = righe.reduce((s, r) => s + r.s * r.p, 0);
-        const elenco = righe.map((r) => (r.n || "") + " x" + r.s).join(", ");
+        const elenco = Object.keys(TIPI).map((t) => [t, righe.filter((r) => tipoDi(articoli.find((a) => a.id === r.id)) === t)]).filter(([, l]) => l.length)
+          .map(([t, l]) => TIPI[t].nome + ": " + l.map((r) => (r.n || "") + " x" + r.s).join(", ")).join("\n");
         return [formattaData(o.data), elenco, sc, pz];
       });
       doc.autoTable({
@@ -1131,7 +1251,7 @@ document.addEventListener("DOMContentLoaded", () => {
         righe.forEach(([id, q]) => { pz += Number(q); totProd[id] = (totProd[id] || 0) + Number(q); });
         totPezzi += pz;
         const dettagli = [o.modalita === "ritiro" ? "" : giro.indirizzoOrdine(o), o.modalita === "spedizione" ? testoPallet(palletOrdine(o)) : "", testoSpedizione(o), o.note].filter(Boolean).join("\n");
-        return [formattaData(o.dataRitiro), modalitaDi(o).nome, o.cliente, o.telefono || "", dettagli, righe.map(([id, q]) => q + " x " + nomeArt(id)).join("\n"), pz, ""];
+        return [formattaData(o.dataRitiro), modalitaDi(o).nome, o.cliente, o.telefono || "", dettagli, mercePdf(o.righe), pz, ""];
       });
       doc.autoTable({
         startY: 22,
@@ -1142,7 +1262,7 @@ document.addEventListener("DOMContentLoaded", () => {
         columnStyles: { 6: { halign: "right" }, 7: { cellWidth: 16 } },
         didParseCell: testaDx([6])
       });
-      const rig = Object.entries(totProd).map(([id, q]) => [nomeArt(id), q]);
+      const rig = dividiRighe(totProd, articoli).flatMap(([t, r]) => [rigaTipo(t, 2), ...Object.entries(r).map(([id, q]) => [nomeArt(id), q])]);
       rig.push(["TOTALE", totPezzi]);
       doc.autoTable({
         startY: doc.lastAutoTable.finalY + 10,
@@ -1160,25 +1280,26 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("btn-pdf-magazzino").addEventListener("click", async () => {
-    if (!articoli.length) { avvisa("Nessun prodotto in magazzino."); return; }
+    const miei = articoli.filter((a) => tipoDi(a) === magazzino), tipo = magazzino;
+    if (!miei.length) { avvisa("Nessun prodotto in " + TIPI[tipo].nome + "."); return; }
     const b = $("btn-pdf-magazzino");
     b.disabled = true;
     try {
       const JsPDF = await preparaPdf();
       const doc = new JsPDF();
       doc.setFontSize(16);
-      doc.text("Magazzino Faniart - " + formattaData(oggiISO()), 14, 15);
+      doc.text("Magazzino Faniart " + nomeTipo(tipo) + " - " + formattaData(oggiISO()), 14, 15);
       const p = prenotati(), ia = inArrivo();
       let tR = 0, tP = 0, tD = 0, tA = 0;
       const rosse = new Set();
-      const body = articoli.map((a, i) => {
+      const body = miei.map((a, i) => {
         const reale = Number(a.quantita) || 0, pren = p[a.id] || 0;
         const s = statoArticolo(a, pren, ia[a.id]), arr = s.daRiordinare ? scatoleSuggerite(a, pren, ia[a.id]) : 0;
         if (s.sotto || s.esaurito) rosse.add(i);
         tR += reale; tP += pren; tD += reale - pren; tA += arr;
         return [i + 1, a.nome, a.codice || "", reale, pren, reale - pren, a.scortaMinima == null || a.scortaMinima === "" ? "" : Math.round(a.scortaMinima / perScatola(a)), arr];
       });
-      body.push(["", "TOTALE (" + articoli.length + " prodotti)", "", tR, tP, tD, "", tA]);
+      body.push(["", "TOTALE (" + miei.length + " prodotti)", "", tR, tP, tD, "", tA]);
       doc.autoTable({
         startY: 22,
         head: [["N.", "Prodotto", "Codice", "In magazzino", "Prenotati", "Disponibili", "Scorta min. (scat.)", "Da riordinare (scat.)"]],
@@ -1194,7 +1315,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       doc.setFontSize(9);
       doc.text("In rosso: prodotti sotto la scorta minima.", 14, doc.lastAutoTable.finalY + 8);
-      await esportaPdf(doc, "magazzino-" + oggiISO() + ".pdf");
+      await esportaPdf(doc, "magazzino-" + tipo + "-" + oggiISO() + ".pdf");
     } catch (err) { avvisa("Impossibile creare il PDF: " + err.message); }
     b.disabled = false;
   });

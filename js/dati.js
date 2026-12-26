@@ -22,6 +22,21 @@ function formattaData(iso) {
 function perScatola(a) { return Math.max(1, Math.floor(Number(a.perScatola)) || 1); }
 const numOppureNull = (v) => (v == null || v === "" ? null : Number(v));
 
+// ---- I due magazzini ----
+// Ogni prodotto sta in uno solo. Un prodotto senza "tipo" (creato prima della divisione) è una monoporzione
+const TIPI = {
+  monoporzioni: { nome: "Monoporzioni", icona: "❄️", temp: "-18 °C", corriere: "Corriere refrigerato", cartello: "CATENA DEL FREDDO: TENERE A -18 °C", colore: [31, 78, 121] },
+  lievitati: { nome: "Lievitati", icona: "🥐", temp: "temperatura ambiente", corriere: "Corriere normale", cartello: "TEMPERATURA AMBIENTE", colore: [140, 84, 20] }
+};
+const tipoDi = (a) => (a?.tipo === "lievitati" ? "lievitati" : "monoporzioni");
+const nomeTipo = (t) => TIPI[t].nome + " (" + TIPI[t].temp + ")";
+// Divide le righe di un ordine per magazzino: [["monoporzioni", { id: pezzi }], ["lievitati", { ... }]], senza i vuoti
+function dividiRighe(righe, articoli) {
+  const r = { monoporzioni: {}, lievitati: {} };
+  Object.entries(righe || {}).forEach(([id, q]) => { if (Number(q) > 0) r[tipoDi(articoli.find((a) => a.id === id))][id] = q; });
+  return Object.entries(r).filter(([, x]) => Object.keys(x).length);
+}
+
 // Pezzi prenotati dai clienti (ordini non ancora evasi)
 function calcolaPrenotati(ordini) {
   const p = {};
@@ -46,9 +61,6 @@ function calcolaInArrivo(ordForn) {
   });
   return m;
 }
-
-// Limite della pedana per l'ordine a Monoart: altezza totale max 180 cm, scatole alte 11 cm, pedana 15 cm, 8 scatole per strato
-// 15 strati x 11 cm + 15 cm = 180 cm -> 15 x 8 = 120 scatole al massimo, sul totale di tutti gli ordini ancora in arrivo; oltre si passa al pallet successivo.
 
 // Un prodotto è da riordinare quando i disponibili (giacenza - prenotati), contando anche quanto è già in arrivo
 // da Monoart, scendono alla scorta minima.
@@ -115,7 +127,7 @@ function differenzeRighe(prima, dopo) {
     .map(([id, a, b]) => nomeProdotto(id) + ": " + a + " → " + b + " pz");
 }
 const CAMPI_ORDINE = { cliente: "Cliente", telefono: "Telefono", dataRitiro: "Data", modalita: "Tipo", indirizzo: "Indirizzo", corriere: "Corriere", tracking: "Numero di spedizione", pedanaCm: "Pedana vuota (cm)", da: "Non prima delle", a: "Entro le", priorita: "Urgente", note: "Note" };
-const CAMPI_ARTICOLO = { nome: "Nome", codice: "Codice", perScatola: "Pezzi per scatola", quantita: "Giacenza", scortaMinima: "Scorta minima (pz)", scortaObiettivo: "Riordina fino a (pz)", note: "Note" };
+const CAMPI_ARTICOLO = { nome: "Nome", tipo: "Magazzino", codice: "Codice", perScatola: "Pezzi per scatola", quantita: "Giacenza", scortaMinima: "Scorta minima (pz)", scortaObiettivo: "Riordina fino a (pz)", note: "Note" };
 
 // Le tre strade di un ordine. "stato" resta prenotato/ritirato per tutte
 const MODALITA = {
@@ -127,11 +139,14 @@ const modalitaDi = (o) => MODALITA[o.modalita] || MODALITA.ritiro;
 const testoSpedizione = (o) => (o.modalita === "spedizione" ? [o.corriere, o.tracking ? "n. " + o.tracking : ""].filter(Boolean).join(" · ") : "");
 
 // ---- Pallet per il corriere ----
-// Scatole 40x30 cm alte 11: su un pallet 120x80 ce ne stanno 8 per strato. Il corriere ritira fino a 180 cm, pedana compresa
-const PALLET = { base: "120×80", perStrato: 8, altezzaScatola: 11, altezzaMax: 180, pedana: 15 };
-const MAX_STRATI = Math.floor((PALLET.altezzaMax - PALLET.pedana) / PALLET.altezzaScatola);
-const MAX_SCATOLE_ORDINE = MAX_STRATI * PALLET.perStrato;
-const altezzaPedana = (scatole) => (scatole > 0 ? PALLET.pedana + Math.ceil(scatole / PALLET.perStrato) * PALLET.altezzaScatola : 0);
+// Il corriere ritira fino a 180 cm, pedana compresa
+const PALLET = { base: "120×80", altezzaMax: 180, pedana: 15 };
+// Come si impila ogni magazzino su 120x80 (cm). Monoporzioni: strati da 8 scatole 40x30x11.
+// Lievitati: le scatole 24x24x17 vanno dentro scatoloni 120x80 alti 80, quindi uno "strato" è uno scatolone
+const SCATOLE = {
+  monoporzioni: { misure: "40×30×11", altezza: 11, perStrato: 8, strato: ["strato", "strati"] },
+  lievitati: { misure: "24×24×17", altezza: 80, perStrato: 48, maxStrati: 2, strato: ["scatolone", "scatoloni"] }
+};
 const cm = (n) => String(Math.round(n * 10) / 10).replace(".", ",") + " cm";
 const pedanaDi = (o) => (o?.pedanaCm == null ? PALLET.pedana : Number(o.pedanaCm));
 
@@ -143,15 +158,19 @@ function scatoleOrdine(righe, articoli) {
   }, 0);
 }
 // Riempie un pallet fino all'altezza massima, poi passa al successivo. altezza = strati + pedana
-function calcolaPallet(scatole, pedana) {
-  const maxStrati = Math.max(1, Math.floor((PALLET.altezzaMax - pedana) / PALLET.altezzaScatola)), out = [];
+function calcolaPallet(scatole, pedana, tipo) {
+  const { altezza, perStrato, maxStrati: limite = Infinity } = SCATOLE[tipo];
+  const maxStrati = Math.max(1, Math.min(limite, Math.floor((PALLET.altezzaMax - pedana) / altezza))), out = [];
   for (let resto = scatole; resto > 0;) {
-    const n = Math.min(resto, maxStrati * PALLET.perStrato), strati = Math.ceil(n / PALLET.perStrato);
-    out.push({ scatole: n, strati, altezza: strati * PALLET.altezzaScatola + pedana });
+    const n = Math.min(resto, maxStrati * perStrato), strati = Math.ceil(n / perStrato);
+    out.push({ scatole: n, strati, altezza: strati * altezza + pedana });
     resto -= n;
   }
   return out;
 }
+// I due magazzini non viaggiano insieme: ognuno ha i suoi pallet, numerati a parte
+const palletPerTipo = (righe, articoli, pedana) => dividiRighe(righe, articoli).flatMap(([tipo, r]) =>
+  calcolaPallet(scatoleOrdine(r, articoli), pedana, tipo).map((p, i, l) => ({ ...p, tipo, num: i + 1, di: l.length })));
 const testoPallet = (l) => (l.length ? l.length + " pallet " + PALLET.base + ", " + (l.length > 1 ? "altezze " : "altezza ") + l.map((p) => cm(p.altezza)).join(" + ") : "");
 
 // ---- Prodotti ----
@@ -165,14 +184,21 @@ async function salvaArticolo(id, dati, prima) {
     delete base.quantita;
     const diff = dati.quantita - (Number(prima.quantita) || 0);
     if (diff) base.quantita = FV.increment(diff);
-    const cambi = differenze(prima, dati, CAMPI_ARTICOLO);
+    const cambi = differenze({ ...prima, tipo: tipoDi(prima) }, dati, CAMPI_ARTICOLO);
     if ((prima.foto || null) !== dati.foto) cambi.push("Foto cambiata");
     batch.update(ref, base);
     registra(batch, "magazzino", "Prodotto modificato", dati.nome + " · " + (cambi.join("; ") || "nessun cambiamento"), id);
   } else {
     batch.set(ref, { ...base, creatoIl: ts });
-    registra(batch, "magazzino", "Prodotto creato", dati.nome + " · giacenza " + dati.quantita + " pz", ref.id);
+    registra(batch, "magazzino", "Prodotto creato", dati.nome + " · " + TIPI[tipoDi(dati)].nome + " · giacenza " + dati.quantita + " pz", ref.id);
   }
+  await batch.commit();
+}
+// Sposta più prodotti nell'altro magazzino. Le giacenze non cambiano
+async function spostaArticoli(lista, tipo) {
+  const batch = db.batch(), nomi = lista.map((a) => a.nome).join(", ");
+  lista.forEach((a) => batch.update(db.collection("articoli").doc(a.id), { tipo, aggiornatoIl: FV.serverTimestamp(), aggiornatoDa: currentUser.uid }));
+  registra(batch, "magazzino", "Prodotti spostati in " + TIPI[tipo].nome, lista.length + ": " + nomi);
   await batch.commit();
 }
 async function eliminaArticolo(a) {
@@ -195,23 +221,33 @@ async function importa(coll, lista, tipo, azione) {
 const importaArticoli = (lista) => importa("articoli", lista, "magazzino", "Prodotti importati");
 
 // ---- Ordini clienti ----
-async function salvaOrdine(id, dati) {
+// Un ordine con corriere che contiene monoporzioni e lievitati diventa due spedizioni collegate (stesso "gruppo"),
+// ognuna con il suo corriere, i suoi pallet e la sua partenza. parti: le righe divise per magazzino, oppure null
+async function salvaOrdine(id, dati, parti) {
   const ts = FV.serverTimestamp();
-  const base = { ...dati, aggiornatoIl: ts, aggiornatoDa: currentUser.uid };
+  const prima = db.collection("ordini").doc(...(id ? [id] : []));
+  const base = { ...dati, ...(parti ? { righe: parti[0][1], gruppo: prima.id } : {}), aggiornatoIl: ts, aggiornatoDa: currentUser.uid };
+  const crea = (w, ref, x, nota) => {
+    w.set(ref, { ...x, creatoIl: ts, creatoDa: currentUser.uid, stato: "prenotato" });
+    registra(w, "ordini", "Ordine caricato", descriviOrdine(x) + nota, ref.id);
+  };
+  const nota = (i) => (parti ? " · spedizione " + (i + 1) + " di 2, " + TIPI[parti[i][0]].nome : "");
+  // Corriere e numero scritti nel modulo valgono per la prima spedizione
+  const creaSeconda = (w) => crea(w, db.collection("ordini").doc(), { ...base, righe: parti[1][1], corriere: "", tracking: "" }, nota(1));
   if (!id) {
-    const batch = db.batch(), nuovo = db.collection("ordini").doc();
-    batch.set(nuovo, { ...base, creatoIl: ts, creatoDa: currentUser.uid, stato: "prenotato" });
-    registra(batch, "ordini", "Ordine caricato", descriviOrdine(dati), nuovo.id);
+    const batch = db.batch();
+    crea(batch, prima, base, nota(0));
+    if (parti) creaSeconda(batch);
     await batch.commit();
     return;
   }
-  const ref = db.collection("ordini").doc(id);
   await db.runTransaction(async (t) => {
-    const d = await t.get(ref);
+    const d = await t.get(prima);
     if (!d.exists || d.data().stato !== "prenotato") throw new Error("l'ordine è stato evaso o eliminato nel frattempo, non è più modificabile.");
-    t.update(ref, base);
-    const cambi = [...differenze(d.data(), dati, CAMPI_ORDINE), ...differenzeRighe(d.data().righe, dati.righe)];
-    registra(t, "ordini", "Ordine modificato", dati.cliente + " · " + (cambi.join("; ") || "nessun cambiamento"), id);
+    t.update(prima, base);
+    const cambi = [...differenze(d.data(), dati, CAMPI_ORDINE), ...differenzeRighe(d.data().righe, base.righe)];
+    registra(t, "ordini", "Ordine modificato", dati.cliente + " · " + (cambi.join("; ") || "nessun cambiamento") + nota(0), id);
+    if (parti) creaSeconda(t);
   });
 }
 async function eliminaOrdine(o) {
@@ -270,9 +306,8 @@ async function annullaVendita(v, esistenti) {
 // ---- Ordini al fornitore Monoart ----
 // righe: { artId: { s: scatole, p: pezzi per scatola, n: nome, c: codice } }
 const elencoForn = (righe) => Object.values(righe || {}).map((r) => (Number(r.s) || 0) + "× " + r.n).join(", ");
-// Oltre 120 scatole sul totale degli ordini in arrivo servono più pallet: non è un blocco.
-async function creaOrdineForn(data, righe, note, giaInOrdine) {
-    const batch = db.batch(), ref = db.collection("ordiniforn").doc();
+async function creaOrdineForn(data, righe, note) {
+  const batch = db.batch(), ref = db.collection("ordiniforn").doc();
   batch.set(ref, { data, righe, note: note || "", stato: "inviato", creatoIl: FV.serverTimestamp(), creatoDa: currentUser.uid });
   registra(batch, "fornitore", "Ordine a Monoart creato", elencoForn(righe) + (note ? " · " + note : ""), ref.id);
   await batch.commit();
@@ -312,8 +347,8 @@ async function annullaArrivo(of, esistenti) {
   registra(batch, "fornitore", "Arrivi annullati", "ordine del " + formattaData(of.data) + " · la merce ricevuta è tolta dal magazzino", of.id);
   await batch.commit();
 }
-// Modifica di un ordine non ancora arrivato. altreScatole: scatole degli altri ordini in attesa.
-async function modificaOrdineForn(id, righe, note, altreScatole) {
+// Modifica di un ordine non ancora arrivato
+async function modificaOrdineForn(id, righe, note) {
   const ref = db.collection("ordiniforn").doc(id), d = await ref.get();
   if (!d.exists || d.data().stato !== "inviato") throw new Error("L'ordine non è più modificabile (già arrivato o eliminato).");
   const ric = d.data().ricevute || {};
