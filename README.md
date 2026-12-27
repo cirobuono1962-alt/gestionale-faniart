@@ -19,6 +19,9 @@ Il magazzino si sceglie nella scheda del prodotto, o per più prodotti insieme c
 
 Un ordine **con corriere** che contiene entrambi viene salvato come due spedizioni collegate (stesso campo `gruppo`): ognuna ha il suo corriere, i suoi pallet, i suoi cartelli e si segna spedita da sola. Con l'autista o con il ritiro l'ordine resta uno.
 
+## Schede prodotto, cliente e operatore
+Si aprono in sola lettura, per non cambiare niente per sbaglio. Il tasto **Modifica** (solo admin) sblocca i campi e mostra anche il tasto per eliminare; **Annulla** scarta le modifiche.
+
 ## Firebase
 Progetto "Gestionale Faniart" (`gestionale-faniart`). Le regole sono in `firestore.rules`: vanno incollate in Firebase > Firestore > Regole > Pubblica.
 
