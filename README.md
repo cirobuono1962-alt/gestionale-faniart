@@ -7,6 +7,7 @@ Struttura identica a MonoArt; la differenza è che Faniart non produce: compra d
 | Scheda | Chi la vede |
 |---|---|
 | Ordini clienti | admin, segreteria |
+| DDT | admin, segreteria (l'admin annulla, numera e scrive i dati di Faniart) |
 | Vendite al dettaglio | admin, segreteria |
 | Magazzino | admin |
 | Fornitore (ordini a Monoart) | admin (crea, modifica, elimina), magazzino (conferma gli arrivi) |
@@ -18,6 +19,9 @@ Ogni prodotto sta in **Monoporzioni** (-18 °C, catena del freddo) o in **Lievit
 Il magazzino si sceglie nella scheda del prodotto, o per più prodotti insieme con **Sposta prodotti nell'altro magazzino**. Un prodotto senza il campo `tipo` conta come monoporzione.
 
 Un ordine **con corriere** che contiene entrambi viene salvato come due spedizioni collegate (stesso campo `gruppo`): ognuna ha il suo corriere, i suoi pallet, i suoi cartelli e si segna spedita da sola. Con l'autista o con il ritiro l'ordine resta uno.
+
+## Schede prodotto, cliente e operatore
+Si aprono in sola lettura, per non cambiare niente per sbaglio. Il tasto **Modifica** (solo admin) sblocca i campi e mostra anche il tasto per eliminare; **Annulla** scarta le modifiche.
 
 ## Firebase
 Progetto "Gestionale Faniart" (`gestionale-faniart`). Le regole sono in `firestore.rules`: vanno incollate in Firebase > Firestore > Regole > Pubblica.
@@ -31,6 +35,14 @@ Massimo 180 cm con la pedana (15 cm), poi un altro pallet. Le misure sono in `PA
 - Lievitati: scatole 24×24×17 cm in scatoloni 120×80 alti 80 cm, 48 per scatolone, al massimo 2 scatoloni per pedana.
 
 L'ordine a Monoart resta uno solo, con prodotti e pallet divisi per magazzino, contando anche le scatole ancora in arrivo. Se serve più di un pallet l'app avvisa, ma non blocca.
+
+## Prezzi, DDT e riepilogo del mese
+- **Prezzi**: nella scheda del cliente l'admin scrive un prezzo per le monoporzioni e uno per i lievitati, a pezzo e IVA esclusa. Stanno nella raccolta `prezzi`, che autista e magazzino non possono leggere. L'ordine calcola il totale da solo.
+- **DDT**: si crea dall'ordine con **Crea il DDT** (admin e segreteria). Serve la partita IVA o il codice fiscale nella scheda cliente e la partita IVA di Faniart in DDT > **Dati di Faniart**. Numero e DDT si salvano insieme, quindi un numero non esce mai due volte.
+- **Numerazione**: riparte da 1 ogni anno. La prima volta, o da DDT > **Numerazione**, l'admin sceglie il numero di partenza.
+- Un DDT non si modifica e non si elimina: l'admin lo **annulla** e ne fa uno nuovo. Può solo aggiornare i prezzi. I prezzi restano quelli del giorno in cui il DDT è stato creato.
+- **Riepilogo del mese**: un foglio per cliente con i DDT, i pezzi e il totale da fatturare. Conta il giorno di inizio trasporto. La fattura elettronica si fa con il programma di fatturazione.
+- Funziona solo dopo aver pubblicato `firestore.rules` aggiornato. Prima di allora il resto dell'app continua come sempre.
 
 ## Copia di sicurezza
 Registro > Scarica una copia dei dati (solo admin).
