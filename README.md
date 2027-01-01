@@ -40,6 +40,7 @@ L'ordine a Monoart resta uno solo, con prodotti e pallet divisi per magazzino, c
 - **Prezzi**: nella scheda del cliente l'admin scrive un prezzo per le monoporzioni e uno per i lievitati, a pezzo e IVA esclusa. Stanno nella raccolta `prezzi`, che autista e magazzino non possono leggere. L'ordine calcola il totale da solo.
 - **DDT**: si crea dall'ordine con **Crea il DDT** (admin e segreteria). Serve la partita IVA o il codice fiscale nella scheda cliente e la partita IVA di Faniart in DDT > **Dati di Faniart**. Numero e DDT si salvano insieme, quindi un numero non esce mai due volte.
 - **Numerazione**: riparte da 1 ogni anno. La prima volta, o da DDT > **Numerazione**, l'admin sceglie il numero di partenza.
+- **Foglio**: causale, trasporto e firme stanno sempre in fondo. Se gli articoli non entrano, ogni foglio è un DDT completo ("foglio 1 di 2") e il totale è solo sull'ultimo.
 - Un DDT non si modifica e non si elimina: l'admin lo **annulla** e ne fa uno nuovo. Può solo aggiornare i prezzi. I prezzi restano quelli del giorno in cui il DDT è stato creato.
 - **Riepilogo del mese**: un foglio per cliente con i DDT, i pezzi e il totale da fatturare. Conta il giorno di inizio trasporto. La fattura elettronica si fa con il programma di fatturazione.
 - Funziona solo dopo aver pubblicato `firestore.rules` aggiornato. Prima di allora il resto dell'app continua come sempre.
